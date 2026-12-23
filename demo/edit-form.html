@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editar anuncio · Demo local Asistente Vinted</title>
+<style>
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: #f4f6f7; color: #1c1c1c; }
+  .page { max-width: 760px; margin: 0 auto; padding: 24px 16px 140px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .lead { color: #667; font-size: 13px; margin: 0 0 18px; }
+  .card { background: #fff; border: 1px solid #e3e6e8; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .card > h2 { font-size: 15px; margin: 0 0 12px; }
+  .photos { display: flex; gap: 10px; flex-wrap: wrap; }
+  .photos img { width: 112px; height: 112px; object-fit: cover; border-radius: 8px; border: 1px solid #e0e0e0; background: #eef1f2; }
+  ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+  label { display: block; font-size: 12.5px; color: #555; font-weight: 600; }
+  input, textarea { width: 100%; box-sizing: border-box; margin-top: 4px; padding: 9px 10px; border: 1px solid #cfd4d6; border-radius: 7px; font: inherit; font-weight: 400; color: #1c1c1c; background: #fff; }
+  input[readonly] { background: #fafafa; }
+  textarea { min-height: 96px; resize: vertical; }
+  .note { font-size: 11.5px; color: #7a8589; font-weight: 400; margin: 4px 0 0; }
+  .web_ui__Input__content, .input-dropdown__content { margin-top: 2px; }
+  .web_ui__SelectionGroup__selection_group { display: flex; gap: 8px; margin-top: 8px; }
+  .web_ui__SelectionItem__selection_item { flex: 1; border: 1px solid #d9dee0; border-radius: 9px; padding: 8px 10px; background: #fafbfb; }
+  .web_ui__Text__title { font-weight: 700; margin: 0; font-size: 14px; }
+  .web_ui__Text__caption { margin: 0; font-size: 11px; color: #7a8589; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .hidden { display: none; }
+  #event-log { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #445; white-space: pre-wrap; line-height: 1.5; }
+</style>
+</head>
+<body>
+<main class="page">
+  <h1>Editar anuncio</h1>
+  <p class="lead">Formulario de edición de ejemplo (basado en el HTML de Vinted) para probar la extensión sin abrir Vinted. El botón ✦ aparece abajo a la derecha.</p>
+
+  <section class="card">
+    <h2>Fotos</h2>
+    <div class="photos" data-testid="photos-section">
+      <img alt="Mochila negra frontal" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Crect width='600' height='600' fill='%23f2f4f5'/%3E%3Crect x='190' y='120' width='220' height='340' rx='70' fill='%23161616'/%3E%3Crect x='235' y='250' width='130' height='95' rx='22' fill='%232b2b2b'/%3E%3Crect x='170' y='180' width='34' height='200' rx='17' fill='%23111111'/%3E%3Crect x='396' y='180' width='34' height='200' rx='17' fill='%23111111'/%3E%3C/svg%3E">
+      <img alt="Mochila negra trasera" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Crect width='600' height='600' fill='%23eef1f3'/%3E%3Crect x='180' y='130' width='240' height='330' rx='64' fill='%23181818'/%3E%3Crect x='220' y='190' width='160' height='120' rx='24' fill='%232a2a2a'/%3E%3Crect x='220' y='360' width='160' height='60' rx='20' fill='%23222222'/%3E%3C/svg%3E">
+      <img alt="Detalle de la mochila" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Crect width='600' height='600' fill='%23f6f3ef'/%3E%3Crect x='150' y='170' width='300' height='260' rx='46' fill='%23141414'/%3E%3Crect x='150' y='270' width='300' height='26' fill='%23b9a26a'/%3E%3Crect x='262' y='256' width='76' height='54' rx='10' fill='%23d8c48d'/%3E%3C/svg%3E">
+    </div>
+  </section>
+
+  <form class="card" id="edit-form">
+    <h2>Información</h2>
+    <ul>
+      <li>
+        <div class="input-dropdown" data-testid="catalog-select-dropdown">
+          <label for="category" class="input-dropdown__title">Categoría</label>
+          <div class="input-dropdown__content">
+            <input data-testid="catalog-select-dropdown-input" autocomplete="off" id="category" readonly placeholder="Elige una categoría" value="Mochilas" name="category">
+          </div>
+        </div>
+      </li>
+      <li>
+        <div class="input-dropdown" data-testid="brand-select-dropdown">
+          <label for="brand" class="input-dropdown__title">Marca</label>
+          <div class="input-dropdown__content">
+            <input data-testid="brand-select-dropdown-input" autocomplete="off" id="brand" readonly placeholder="Selecciona una marca" value="Primark" name="brand">
+          </div>
+          <div class="note">Algunas marcas solo se pueden cambiar si eliminas y vuelves a publicar el artículo.</div>
+        </div>
+      </li>
+      <li class="split">
+        <div class="input-dropdown">
+          <label for="condition" class="input-dropdown__title">Estado</label>
+          <div class="input-dropdown__content">
+            <input data-testid="category-condition-single-list-input" autocomplete="off" id="condition" readonly placeholder="Selecciona un estado" value="Nuevo sin etiquetas" name="condition">
+          </div>
+        </div>
+        <div class="input-dropdown">
+          <label for="color" class="input-dropdown__title">Color</label>
+          <div class="input-dropdown__content">
+            <input data-testid="color-select-dropdown-input" autocomplete="off" id="color" readonly placeholder="Selecciona hasta 2 colores" value="Negro" name="color">
+          </div>
+        </div>
+      </li>
+      <li class="split">
+        <div class="input-dropdown">
+          <label for="material" class="input-dropdown__title">Material (recomendado)</label>
+          <div class="input-dropdown__content">
+            <input data-testid="category-material-multi-list-input" autocomplete="off" id="material" readonly placeholder="Selecciona el material" value="" name="material">
+          </div>
+        </div>
+        <div class="attribute-block" data-testid="size-attribute">
+          <label for="size">Talla</label>
+          <div class="input-dropdown__content">
+            <input data-testid="size-select-dropdown-input" autocomplete="off" id="size" readonly placeholder="Selecciona una talla" value="Única" name="size">
+          </div>
+        </div>
+      </li>
+    </ul>
+  </form>
+
+  <section class="card" data-testid="title-and-description-card">
+    <div class="field">
+      <label for="title" data-testid="title">
+        <span class="web_ui__Input__title" data-testid="title--title">Título</span>
+        <span class="web_ui__Input__content">
+          <input id="title" placeholder="Indica claramente qué vendes" data-testid="title--input" type="text" value="Mochila negra" name="title" maxlength="64">
+        </span>
+      </label>
+    </div>
+    <div class="field" style="margin-top:12px">
+      <label for="description" data-testid="description">
+        <span class="web_ui__Input__title" data-testid="description--title">Descripción</span>
+        <span class="web_ui__Input__content">
+          <textarea name="description" id="description" placeholder="Añade información detallada" data-testid="description--input" maxlength="2000">Mochila negra de cuerina en perfecto estado.</textarea>
+        </span>
+      </label>
+    </div>
+  </section>
+
+  <section class="card">
+    <label for="price" class="web_ui__Input__input" data-testid="price-input">
+      <span class="web_ui__Input__title" data-testid="price-input--title">Precio</span>
+      <span class="web_ui__Input__content">
+        <input id="price" placeholder="0,00&nbsp;€" data-testid="price-input--input" type="text" value="3,00&nbsp;€" name="price">
+      </span>
+      <span class="web_ui__Input__note">
+        <span style="display:block;margin-top:8px"><span>Descuentos en los lotes de hasta el 15&nbsp;% activados. </span></span>
+        <span data-testid="pricing-strategies-wrapper" style="display:block;margin-top:8px">
+          <span style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <strong id="pricing-strategies-title" style="font-size:12.5px">Recomendación de precio</strong>
+            <span style="font-size:11px;text-decoration:underline;color:#007782">Más información</span>
+          </span>
+          <span role="group" aria-labelledby="pricing-strategies-title" data-testid="pricing-strategy-group" style="display:block">
+            <span class="web_ui__SelectionGroup__selection_group" data-testid="pricing-strategy-selection-group--main">
+              <span class="web_ui__SelectionItem__selection_item" role="checkbox" aria-checked="false" aria-label="1,00&nbsp;€, Ganga: el precio está por debajo de la media." tabindex="0" data-testid="pricing-strategy-item-min">
+                <span data-testid="pricing-strategy-item-min--content" style="display:block">
+                  <span style="display:block"><p class="web_ui__Text__title">1,00 €</p></span>
+                  <span class="web_ui__SelectionItem__body" style="display:block"><p class="web_ui__Text__caption">Ganga</p></span>
+                </span>
+              </span>
+              <span class="web_ui__SelectionItem__selection_item" role="checkbox" aria-checked="false" aria-label="2,00&nbsp;€, Óptimo: el precio se encuentra dentro del rango de artículos similares que se han vendido." tabindex="0" data-testid="pricing-strategy-item-mid">
+                <span data-testid="pricing-strategy-item-mid--content" style="display:block">
+                  <span style="display:block"><p class="web_ui__Text__title">2,00 €</p></span>
+                  <span class="web_ui__SelectionItem__body" style="display:block"><p class="web_ui__Text__caption">Óptimo</p></span>
+                </span>
+              </span>
+              <span class="web_ui__SelectionItem__selection_item" role="checkbox" aria-checked="false" aria-label="3,00&nbsp;€, Prémium: el precio es superior a la media." tabindex="0" data-testid="pricing-strategy-item-max">
+                <span data-testid="pricing-strategy-item-max--content" style="display:block">
+                  <span style="display:block"><p class="web_ui__Text__title">3,00 €</p></span>
+                  <span class="web_ui__SelectionItem__body" style="display:block"><p class="web_ui__Text__caption">Prémium</p></span>
+                </span>
+              </span>
+            </span>
+          </span>
+        </span>
+      </span>
+    </label>
+  </section>
+
+  <section class="card">
+    <h2>Eventos recibidos por el formulario</h2>
+    <p class="note" style="margin:0 0 6px">Así se comprueba que «Aplicar» escribe in-place y dispara input/change (como necesita React).</p>
+    <pre id="event-log">—</pre>
+  </section>
+</main>
+
+<script>
+  // Registra los eventos input/change que llegan a los campos (simula el comportamiento de React/Vue)
+  (function () {
+    var log = [];
+    var pre = document.getElementById('event-log');
+    ['title', 'description', 'price'].forEach(function (id) {
+      var el = document.getElementById(id);
+      ['input', 'change'].forEach(function (type) {
+        el.addEventListener(type, function () {
+          log.unshift(type + ' → ' + id + ': ' + JSON.stringify(el.value));
+          log = log.slice(0, 8);
+          pre.textContent = log.join('\n');
+        });
+      });
+    });
+  })();
+</script>
+<script src="../content/common.js"></script>
+<script src="mock-chrome.js"></script>
+<script src="../content/extract.js"></script>
+<script src="../content/analyze.js"></script>
+<script src="../content/apply.js"></script>
+<script src="../content/ai.js"></script>
+<script src="../content/sidebar.js"></script>
+<script src="../content/content.js"></script>
+</body>
+</html>

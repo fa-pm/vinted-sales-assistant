@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "Asistente Vinted — Descripciones optimizadas",
+  "version": "2.4.0",
+  "description": "Lee el formulario de edición de Vinted y propone título, descripción, hashtags y precio. IA local opcional con LM Studio.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "http://localhost/*",
+    "http://127.0.0.1/*",
+    "https://*.vinted.net/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://*.vinted.es/*",
+        "https://*.vinted.com/*",
+        "https://*.vinted.fr/*",
+        "https://*.vinted.it/*",
+        "https://*.vinted.de/*",
+        "https://*.vinted.co.uk/*",
+        "https://*.vinted.pl/*",
+        "https://*.vinted.pt/*",
+        "https://*.vinted.nl/*",
+        "https://*.vinted.be/*",
+        "https://*.vinted.at/*",
+        "https://*.vinted.lt/*",
+        "https://*.vinted.cz/*",
+        "https://*.vinted.sk/*",
+        "https://*.vinted.hu/*",
+        "https://*.vinted.ro/*",
+        "https://*.vinted.se/*",
+        "https://*.vinted.dk/*",
+        "https://*.vinted.fi/*",
+        "https://*.vinted.lu/*",
+        "https://*.vinted.ie/*",
+        "https://*.vinted.gr/*"
+      ],
+      "js": [
+        "content/common.js",
+        "content/extract.js",
+        "content/analyze.js",
+        "content/apply.js",
+        "content/ai.js",
+        "content/sidebar.js",
+        "content/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
