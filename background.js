@@ -57,12 +57,13 @@ function sanitizeText(v, max) {
 function sanitizeItem(info, tab) {
   info = info || {};
   tab = tab || {};
+  var url = String(info.url || tab.url || '').slice(0, 600);
   return {
     tabId: tab.id != null ? tab.id : null,
     windowId: tab.windowId != null ? tab.windowId : null,
     itemKey: sanitizeText(info.itemKey, 200),
-    url: String(info.url || tab.url || '').slice(0, 600),
-    title: sanitizeText(info.title, 120) || 'Anuncio sin título',
+    url: url,
+    title: sanitizeText(info.title, 120) || (common.isNewItemUrl(url) ? 'Artículo nuevo' : 'Anuncio sin título'),
     thumbnail: String(info.thumbnail || '').slice(0, 65536),
     changes: Math.max(0, Math.min(99, Number(info.changes) || 0)),
     status: ['pending', 'clean', 'applied', 'error'].indexOf(info.status) !== -1 ? info.status : 'clean',

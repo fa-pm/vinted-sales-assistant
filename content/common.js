@@ -130,6 +130,15 @@
     return u.hostname === 'localhost' || u.hostname === '127.0.0.1';
   }
 
+  // Página de creación de un artículo nuevo (https://www.vinted.es/items/new).
+  function isNewItemUrl(href) {
+    var path = '';
+    try { path = new URL(String(href == null ? '' : href)).pathname; }
+    catch (e) { path = String(href == null ? '' : href).split(/[?#]/)[0]; }
+    path = path.replace(/\/+$/, '');
+    return /(?:^|\/)items?\/new$/i.test(path);
+  }
+
   /* ------------------------------------------------------------------ */
   /* Mensajería con la extensión                                         */
   /* ------------------------------------------------------------------ */
@@ -170,6 +179,7 @@
     sizeOf: sizeOf,
     resolveBaseUrl: resolveBaseUrl,
     isLocalBaseUrl: isLocalBaseUrl,
+    isNewItemUrl: isNewItemUrl,
     getRuntime: getRuntime,
     sendRuntimeMessage: sendRuntimeMessage
   };

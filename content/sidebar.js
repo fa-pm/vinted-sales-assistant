@@ -11,6 +11,7 @@
   var DESC_MAX = VA.analyze.DESC_MAX;
 
   var DRAFT_PREFIX = 'va:draft:';
+  var NEW_ITEM_KEY = 'va:new-item-key';
   var AI_CONFIG_KEY = 'va:ai:config';
   var SYNC_MS = 4000;
   var DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -22,15 +23,19 @@
     snapshot: null, proposal: null, imageAnalysis: null, imageSeq: 0, applySeq: 0,
     tone: 'natural', lang: 'es', langTouched: false, tab: 'proposal',
     toastTimer: null,
-    // Anuncios abiertos (varias pestañas de Editar) y borrador por anuncio
-    itemKey: '', tabId: null, openItems: [], appliedOk: false, lastItemsJson: '',
+    // Anuncios abiertos (varias pestañas de Editar o de artículo nuevo) y borrador por anuncio
+    itemKey: '', newItemKey: '', tabId: null, openItems: [], appliedOk: false, lastItemsJson: '', imagesSig: '', analysisDirty: false,
     lastThumbSent: '', heartbeatTimer: null, persistTimer: null, syncTimer: null, urlTimer: null,
     msgBound: false,
     // IA local (LM Studio)
     aiConfig: { baseUrl: VA.ai.DEFAULT_BASE_URL, model: '' },
     aiModels: [], aiModelsLoading: false, aiLoading: false, aiError: '',
     aiResult: null, aiMeta: null, aiSettingsOpen: false, aiSeq: 0,
-    aiNeedsPermission: false, aiPermTimer: null, aiPermChecks: 0
+    aiNeedsPermission: false, aiPermTimer: null, aiPermChecks: 0,
+    // Anuncios guardados (export local con datos + fotos en IndexedDB)
+    savedItems: [], savedLoaded: false, savedLoading: false, savedError: '',
+    exporting: false, exportProgress: '', exportError: '',
+    pendingImport: null, importedRef: null
   };
   var host = null, shadow = null, els = {};
 
@@ -93,6 +98,24 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 .item.error .item-dot { background: #c0392b; }
 .item-current-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #007782; background: #dff1f2; border-radius: 999px; padding: 2px 7px; white-space: nowrap; }
 .item-go { flex: 0 0 auto; font-size: 11.5px; font-weight: 700; color: #007782; white-space: nowrap; }
+
+.saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; }
+.btn-export { border-radius: 9px; padding: 8px 12px; font-size: 12.5px; font-weight: 700; background: #14252b; color: #fff; transition: background .15s ease, opacity .15s ease; }
+.btn-export:hover:not(:disabled) { background: #243f48; }
+.btn-export:disabled { opacity: .5; cursor: default; }
+.saved-card { background: #fff; border: 1px solid #e2e9ea; border-radius: 12px; padding: 10px 11px; margin-bottom: 10px; }
+.saved-title { font-size: 13px; font-weight: 700; color: #14252b; word-break: break-word; }
+.saved-meta { font-size: 11.5px; color: #5f7379; margin-top: 2px; }
+.saved-desc { font-size: 12px; color: #33484d; line-height: 1.4; margin-top: 5px; white-space: pre-line; word-break: break-word; }
+.saved-fields { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+.saved-field { font-size: 11px; background: #f2f7f7; border: 1px solid #e2e9ea; border-radius: 999px; padding: 2px 8px; color: #33484d; }
+.saved-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 9px; }
+.saved-card-actions .btn-export { padding: 6px 10px; font-size: 12px; }
+.saved-card-actions .link-btn { padding: 6px 7px; }
+.saved-ref { background: #fff9ec; border: 1px solid #f0c36b; border-radius: 10px; padding: 9px 11px; margin-top: 10px; }
+.saved-ref b { display: block; font-size: 12px; color: #6b4a00; margin-bottom: 3px; }
+.saved-ref .saved-fields { margin-top: 6px; }
+.saved-ref .saved-field { background: #fff; border-color: #eedfb9; }
 
 .content { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 18px; background: #f7fafa; }
 .content::-webkit-scrollbar { width: 8px; }
@@ -223,10 +246,12 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   <nav class="tabs" role="tablist">
     <button class="tab active" type="button" role="tab" data-tab="proposal" id="va-tab-proposal" aria-selected="true">Análisis y propuesta</button>
     <button class="tab" type="button" role="tab" data-tab="items" id="va-tab-items" aria-selected="false">Anuncios <span class="tab-count" id="va-items-count"></span></button>
+    <button class="tab" type="button" role="tab" data-tab="saved" id="va-tab-saved" aria-selected="false">Guardados <span class="tab-count" id="va-saved-count"></span></button>
   </nav>
   <main class="content">
     <section class="pane active" id="va-pane-proposal" role="tabpanel"></section>
     <section class="pane" id="va-pane-items" role="tabpanel"></section>
+    <section class="pane" id="va-pane-saved" role="tabpanel"></section>
   </main>
   <footer class="foot">
     <div class="foot-info" id="va-foot-info"></div>
@@ -282,8 +307,30 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   /* Varios anuncios: borrador por anuncio y lista de pestañas abiertas  */
   /* ------------------------------------------------------------------ */
 
-  // Identificador estable del anuncio a partir de la URL de edición.
+  // Identificador estable del anuncio a partir de la URL de edición. En
+  // /items/new todavía no hay id: se usa una clave por pestaña que se conserva
+  // al recargar (sessionStorage) y se renueva al empezar otro artículo nuevo.
+  function newItemKeyForPage() {
+    if (state.newItemKey) return state.newItemKey;
+    var stored = '';
+    try { stored = sessionStorage.getItem(NEW_ITEM_KEY) || ''; } catch (e) { stored = ''; }
+    var navType = '';
+    try {
+      var entries = performance.getEntriesByType('navigation');
+      navType = (entries && entries[0] && entries[0].type) || '';
+    } catch (e) { navType = ''; }
+    if (navType === 'reload' && /^new-/.test(stored)) {
+      state.newItemKey = stored;
+    } else {
+      state.newItemKey = 'new-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+      try { sessionStorage.setItem(NEW_ITEM_KEY, state.newItemKey); } catch (e) { /* sin sessionStorage */ }
+    }
+    return state.newItemKey;
+  }
+
   function itemKeyFromUrl(href) {
+    if (common.isNewItemUrl(href)) return newItemKeyForPage();
+    state.newItemKey = '';
     var url;
     try { url = new URL(href); } catch (e) { return 'url-' + clean(href).slice(0, 180); }
     var path = url.pathname.replace(/\/+$/, '');
@@ -291,6 +338,54 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (m) return 'item-' + m[1];
     if (path) return 'url-' + (path + (url.search || '')).slice(0, 180);
     return 'url-' + clean(href).slice(0, 180);
+  }
+
+  function untitledFallback() {
+    return common.isNewItemUrl(location.href) ? 'Artículo nuevo' : 'Anuncio sin título';
+  }
+
+  // Miniatura válida para otras pestañas: las URLs blob: solo existen en la
+  // pestaña que las creó (fotos recién subidas en /items/new).
+  function thumbOf(snap) {
+    var imgs = (snap && snap.images) || [];
+    for (var i = 0; i < imgs.length; i++) {
+      var src = String((imgs[i] && imgs[i].src) || '');
+      if (/^(https?:|data:image\/)/i.test(src)) return src;
+    }
+    return '';
+  }
+
+  function imagesSignature(images) {
+    return (images || []).map(function (im) { return String((im && im.src) || ''); }).join('\n');
+  }
+
+  // En un artículo nuevo (y en algunas cargas tardías) las fotos se añaden o
+  // terminan de cargar después de leer el formulario. Se vuelven a leer sin
+  // tocar la propuesta ni el borrador: solo se actualizan fotos, miniatura,
+  // color dominante y avisos.
+  function refreshDynamicMedia() {
+    if (!state.hasForm || !state.snapshot) return;
+    var imgs = VA.extract.readImages(document);
+    var sig = imagesSignature(imgs);
+    if (sig === state.imagesSig) return;
+    state.imagesSig = sig;
+    state.snapshot.images = imgs;
+    state.imageAnalysis = null;
+    state.imageSeq++;
+    var seq = state.imageSeq;
+    var rerender = function () {
+      if (state.open) { state.analysisDirty = false; renderAnalysisPane(); }
+      else state.analysisDirty = true;
+    };
+    if (imgs.length) {
+      VA.extract.analyzeImages(imgs).then(function (ia) {
+        if (seq !== state.imageSeq || !state.snapshot) return;
+        state.imageAnalysis = ia;
+        rerender();
+      }).catch(function () { /* el análisis de color es opcional */ });
+    }
+    rerender();
+    syncOpenList();
   }
 
   function draftStoreKey(itemKey) { return DRAFT_PREFIX + itemKey; }
@@ -389,17 +484,31 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   // Mensaje que resume este anuncio para que otras pestañas lo vean en su lista.
   function buildSummary() {
     var s = state.snapshot;
-    if (!s) return { type: 'va:list' };
+    if (!s) {
+      // Artículo nuevo sin formulario de texto todavía (paso de fotos): que
+      // las demás pestañas puedan verlo y saltar a él igualmente.
+      if (state.hasForm && common.isNewItemUrl(location.href)) {
+        return { type: 'va:hello', item: {
+          active: true,
+          itemKey: state.newItemKey || itemKeyFromUrl(location.href),
+          url: location.href,
+          title: 'Artículo nuevo',
+          changes: 0,
+          status: 'clean'
+        } };
+      }
+      return { type: 'va:list' };
+    }
     var c = computeChanges();
     var st = currentStatus(c);
     var d = readDraft();
     var title = clean(d.title || s.title || '');
-    var thumb = s.images && s.images[0] ? String(s.images[0].src || '') : '';
+    var thumb = thumbOf(s);
     var item = {
       active: true,
       itemKey: state.itemKey || itemKeyFromUrl(location.href),
       url: location.href,
-      title: title || 'Anuncio sin título',
+      title: title || untitledFallback(),
       changes: c.count,
       status: st.status,
       error: st.error
@@ -876,8 +985,10 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     els.sub = shadow.getElementById('va-sub');
     els.tabs = shadow.querySelectorAll('.tab');
     els.itemsCount = shadow.getElementById('va-items-count');
+    els.savedCount = shadow.getElementById('va-saved-count');
     els.paneProposal = shadow.getElementById('va-pane-proposal');
     els.paneItems = shadow.getElementById('va-pane-items');
+    els.paneSaved = shadow.getElementById('va-pane-saved');
     els.footInfo = shadow.getElementById('va-foot-info');
     els.reload = shadow.getElementById('va-reload');
     els.applyBtn = shadow.getElementById('va-apply');
@@ -905,6 +1016,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     els.paneProposal.addEventListener('click', onProposalClick);
     els.paneProposal.addEventListener('toggle', onAiToggle, true);
     els.paneItems.addEventListener('click', onItemsClick);
+    els.paneSaved.addEventListener('click', onSavedClick);
     shadow.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' && state.open) closePanel();
     });
@@ -912,6 +1024,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.mounted = true;
     pruneDrafts();
     loadAiConfig();
+    loadSavedItems();
     bindRuntimeMessages();
     startHeartbeat();
     // Al volver a esta pestaña (Chrome puede ralentizar los timers en segundo plano),
@@ -958,7 +1071,11 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       state.snapshot = null;
       state.proposal = null;
       state.imageAnalysis = null;
+      state.imagesSig = '';
+      state.analysisDirty = false;
       state.itemKey = '';
+      state.appliedOk = false;
+      state.lastThumbSent = '';
       renderAll();
       return;
     }
@@ -969,6 +1086,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.appliedOk = false;
     state.snapshot = snap;
     state.imageAnalysis = null;
+    state.imagesSig = imagesSignature(snap.images || []);
+    state.analysisDirty = false;
 
     // ¿Hay un borrador guardado de ESTE mismo anuncio (mismo formulario de base)?
     var stored = opts.fresh ? null : readStoredDraft(newKey);
@@ -1020,6 +1139,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     renderAnalysisPane();
     renderProposalPane();
     renderItemsPane();
+    renderSavedPane();
     setTab(state.tab, true);
     updateFooter();
   }
@@ -1027,7 +1147,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   function renderSub() {
     if (!els.sub) return;
     if (!state.snapshot) {
-      els.sub.textContent = state.hasForm ? 'Leyendo formulario…' : 'Abre la edición de un artículo';
+      if (state.hasForm && common.isNewItemUrl(location.href)) els.sub.textContent = 'Artículo nuevo · importa un guardado o sube fotos';
+      else els.sub.textContent = state.hasForm ? 'Leyendo formulario…' : 'Abre la edición o publica un artículo nuevo';
       return;
     }
     var t = state.snapshot.title ? ' · ' + state.snapshot.title : '';
@@ -1036,7 +1157,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   }
 
   function setTab(tab, silent) {
-    state.tab = tab === 'items' ? 'items' : 'proposal';
+    state.tab = tab === 'items' ? 'items' : (tab === 'saved' ? 'saved' : 'proposal');
     if (!shadow) return;
     for (var i = 0; i < els.tabs.length; i++) {
       var on = els.tabs[i].getAttribute('data-tab') === state.tab;
@@ -1045,12 +1166,14 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     }
     els.paneProposal.classList.toggle('active', state.tab === 'proposal');
     els.paneItems.classList.toggle('active', state.tab === 'items');
+    els.paneSaved.classList.toggle('active', state.tab === 'saved');
     if (!silent && els.content) els.content.scrollTop = 0;
     if (state.tab === 'items' && !silent) syncOpenList();
+    if (state.tab === 'saved' && !silent) { loadSavedItems(); renderSavedPane(); }
   }
 
   /* ------------------------------------------------------------------ */
-  /* Pestaña «Anuncios»: otras pestañas de Editar abiertas              */
+  /* Pestaña «Anuncios»: otras pestañas de Editar o artículo nuevo     */
   /* ------------------------------------------------------------------ */
 
   function statusText(status, changes, error) {
@@ -1071,8 +1194,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var c = computeChanges();
     var st = currentStatus(c);
     var d = readDraft();
-    var title = clean(d.title || state.snapshot.title || '') || 'Anuncio sin título';
-    var thumb = state.snapshot.images && state.snapshot.images[0] ? state.snapshot.images[0].src : '';
+    var title = clean(d.title || state.snapshot.title || '') || untitledFallback();
+    var thumb = thumbOf(state.snapshot);
     return {
       tabId: state.tabId,
       itemKey: state.itemKey,
@@ -1129,8 +1252,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       html += '</div>';
     } else if (supported) {
       html += '<p class="items-note" style="margin-top:10px">' +
-        (me ? 'No hay otros anuncios abiertos. Abre la edición de otro artículo en otra pestaña y aparecerá aquí para saltar a él con un clic.'
-            : 'Abre la edición de un artículo en otra pestaña y aparecerá aquí.') +
+        (me ? 'No hay otros anuncios abiertos. Abre otro artículo (para editar o crear) en otra pestaña y aparecerá aquí para saltar a él con un clic.'
+            : 'Abre un artículo para editar o crear en otra pestaña y aparecerá aquí.') +
         '</p>';
     }
 
@@ -1174,6 +1297,500 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         syncOpenList();
       }
     });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Pestaña «Guardados»: export local (datos + fotos) e importación     */
+  /* ------------------------------------------------------------------ */
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  function savedDateLabel(ts) {
+    var d = new Date(Number(ts) || 0);
+    if (!isFinite(d.getTime()) || !ts) return '';
+    return pad2(d.getDate()) + '/' + pad2(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+
+  // La importación (adjuntar fotos y escribir datos) solo se ofrece en la
+  // página de artículo nuevo (o en la demo local). Así no se añaden fotos de
+  // un guardado a un anuncio existente por error.
+  function isImportContext() {
+    if (common.isNewItemUrl(location.href)) return true;
+    var h = '';
+    try { h = String(location.hostname || ''); } catch (e) { h = ''; }
+    return h === '127.0.0.1' || h === 'localhost';
+  }
+
+  function normalizeImageType(t) {
+    var s = String(t || '').toLowerCase().split(';')[0].trim();
+    if (s === 'image/jpg') return 'image/jpeg';
+    return s;
+  }
+
+  function directFetchPhotoBlob(src) {
+    return fetch(src, { credentials: 'omit' }).then(function (r) {
+      if (!r.ok) throw new Error('La foto ha respondido ' + r.status + '.');
+      return r.blob();
+    });
+  }
+
+  // Obtiene el Blob de una foto visible en la página:
+  //  - blob: / data: se leen directamente en la página;
+  //  - https: (CDN de Vinted) se pide al service worker (sin cookies); si no,
+  //    se intenta un fetch directo desde la página.
+  function photoBlobFromSrc(src) {
+    src = String(src || '');
+    if (/^blob:/i.test(src) || /^data:image\//i.test(src)) {
+      if (/^data:/i.test(src)) {
+        try { return Promise.resolve(VA.exports.dataUrlToBlob(src)); }
+        catch (e) { return Promise.reject(e); }
+      }
+      return directFetchPhotoBlob(src);
+    }
+    if (/^https?:\/\//i.test(src)) {
+      return new Promise(function (resolve, reject) {
+        if (!getRuntime()) {
+          directFetchPhotoBlob(src).then(resolve, function () { reject(new Error('Hace falta la extensión cargada para descargar la foto.')); });
+          return;
+        }
+        sendRuntimeMessage({ type: 'va:fetch-image', url: src }, function (res) {
+          if (res && res.ok && res.dataUrl) {
+            try { resolve(VA.exports.dataUrlToBlob(res.dataUrl)); }
+            catch (e) { reject(new Error('La foto descargada no es válida.')); }
+            return;
+          }
+          var msg = (res && res.code === 'needs-permission')
+            ? 'Chrome ha retenido el permiso para leer las fotos de Vinted. Concede el permiso (página de permisos de la extensión) y vuelve a intentarlo.'
+            : ((res && res.error) || 'No se ha podido descargar la foto del CDN.');
+          directFetchPhotoBlob(src).then(resolve, function () { reject(new Error(msg)); });
+        });
+      });
+    }
+    return Promise.reject(new Error('URL de foto no admitida.'));
+  }
+
+  function convertPhotoToJpeg(blob) {
+    return new Promise(function (resolve, reject) {
+      var url = '';
+      try { url = URL.createObjectURL(blob); } catch (e) { reject(new Error('No se ha podido leer la foto.')); return; }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width;
+          var h = img.naturalHeight || img.height;
+          if (!w || !h) throw new Error('La foto está vacía.');
+          var canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          var g = canvas.getContext('2d');
+          if (!g) throw new Error('No se ha podido preparar la foto.');
+          g.fillStyle = '#ffffff';
+          g.fillRect(0, 0, w, h);
+          g.drawImage(img, 0, 0);
+          if (typeof canvas.toBlob === 'function') {
+            canvas.toBlob(function (out) {
+              try { URL.revokeObjectURL(url); } catch (e) { /* ignorar */ }
+              if (out) resolve(out); else reject(new Error('No se ha podido preparar la foto.'));
+            }, 'image/jpeg', 0.92);
+          } else {
+            var data = canvas.toDataURL('image/jpeg', 0.92);
+            try { URL.revokeObjectURL(url); } catch (e) { /* ignorar */ }
+            resolve(VA.exports.dataUrlToBlob(data));
+          }
+        } catch (e) {
+          try { URL.revokeObjectURL(url); } catch (e2) { /* ignorar */ }
+          reject(e);
+        }
+      };
+      img.onerror = function () {
+        try { URL.revokeObjectURL(url); } catch (e) { /* ignorar */ }
+        reject(new Error('La foto no se ha podido leer.'));
+      };
+      img.src = url;
+    });
+  }
+
+  function findPhotoFileInput() {
+    var inputs;
+    try { inputs = document.querySelectorAll('input[type="file"]'); } catch (e) { return null; }
+    var fallback = null;
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      if (el.closest && el.closest('header, nav, footer, [role="banner"], [role="navigation"]')) continue;
+      var accept = String(el.getAttribute('accept') || '').toLowerCase();
+      if (/image|jpe?g|png|webp|heic/.test(accept)) return el;
+      if (!fallback) fallback = el;
+    }
+    return fallback;
+  }
+
+  // Adjunta las fotos guardadas al input file del formulario (como si las
+  // eligieras con el selector de archivos) y dispara input/change para que
+  // Vinted las suba. El usuario sigue revisando y publicando a mano.
+  function attachPhotosToForm(photos) {
+    photos = Array.isArray(photos) ? photos : [];
+    if (!photos.length) return { ok: false, count: 0, reason: 'empty' };
+    var input = findPhotoFileInput();
+    if (!input) return { ok: false, count: 0, reason: 'no-input' };
+    if (typeof DataTransfer !== 'function') return { ok: false, count: 0, reason: 'no-datatransfer' };
+    var dt;
+    try { dt = new DataTransfer(); } catch (e) { return { ok: false, count: 0, reason: 'no-datatransfer' }; }
+    var added = 0;
+    for (var i = 0; i < photos.length; i++) {
+      var ph = photos[i];
+      var blob = ph && ph.blob;
+      if (!blob || typeof blob.size !== 'number') continue;
+      var type = normalizeImageType(ph.type || blob.type || 'image/jpeg');
+      var name = ph.name || VA.exports.photoName(added, type);
+      try {
+        dt.items.add(new File([blob], name, { type: type || 'image/jpeg', lastModified: Date.now() }));
+        added++;
+      } catch (e) { /* foto no válida: se salta */ }
+    }
+    if (!added) return { ok: false, count: 0, reason: 'empty' };
+    try {
+      input.files = dt.files;
+    } catch (e1) {
+      try {
+        var desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'files');
+        if (desc && typeof desc.set === 'function') desc.set.call(input, dt.files);
+        else return { ok: false, count: 0, reason: 'assign' };
+      } catch (e2) { return { ok: false, count: 0, reason: 'assign' }; }
+    }
+    // Vuelve a disparar los eventos que escucha el uploader de Vinted (React).
+    try {
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (e) { /* ignorar */ }
+    return { ok: true, count: added };
+  }
+
+  // Escribe en el formulario actual los datos de la importación pendiente
+  // (título, descripción y precio). Los desplegables (categoría, marca, talla,
+  // estado, color, material) no se tocan: se muestran como referencia.
+  function applyPendingImport() {
+    var imp = state.pendingImport;
+    if (!imp || imp.fieldsApplied || !state.snapshot) return false;
+    var d = imp.data || {};
+    var changes = {
+      title: String(d.title == null ? '' : d.title),
+      description: String(d.description == null ? '' : d.description)
+    };
+    var pv = VA.extract.parsePrice(d.priceRaw || '');
+    if (pv != null) changes.price = pv;
+    var res = null;
+    try { res = VA.apply.applyChanges(changes); } catch (e) { res = null; }
+    if (!res || (!res.applied.length && !res.skipped.length)) {
+      showToast('No se han podido escribir los datos guardados en el formulario.', 'warn', 5600);
+      return false;
+    }
+    imp.fieldsApplied = true;
+    state.pendingImport = null;
+    state.appliedOk = false;
+    var seq = ++state.applySeq;
+    setTimeout(function () {
+      if (seq !== state.applySeq || !state.hasForm) return;
+      var fresh = VA.extract.readForm();
+      if (!fresh) {
+        loadFromForm();
+        showToast('El formulario ha cambiado mientras se importaba el anuncio.', 'warn', 5600);
+        return;
+      }
+      var failed = [];
+      if (changes.title !== undefined && fresh.title !== changes.title) failed.push('título');
+      if (changes.description !== undefined && (fresh.description || '') !== changes.description) failed.push('descripción');
+      if (changes.price !== undefined && !(fresh.price.value != null && Math.abs(fresh.price.value - changes.price) < 0.005)) failed.push('precio');
+      loadFromForm();
+      if (state.open) setTab('proposal', true);
+      if (failed.length) {
+        showToast('Vinted no ha aceptado: ' + failed.join(', ') + '. Revisa esos campos a mano.', 'warn', 6500);
+        return;
+      }
+      showToast('Datos del anuncio guardado escritos ✓ Revisa y completa los desplegables en Vinted.', 'ok', 5600);
+    }, 320);
+    return true;
+  }
+
+  function importSavedItem(id) {
+    if (!isImportContext()) {
+      showToast('Para cargar un anuncio guardado, pulsa «Vender» y abre esta sidebar en la página de artículo nuevo.', 'warn', 5600);
+      return;
+    }
+    var rec = null;
+    for (var i = 0; i < state.savedItems.length; i++) {
+      if (state.savedItems[i] && state.savedItems[i].id === id) { rec = state.savedItems[i]; break; }
+    }
+    if (!rec) { showToast('Ese anuncio guardado ya no está disponible.', 'warn'); loadSavedItems(); return; }
+    if (state.exporting) return;
+    var warns = VA.exports.republishWarnings(rec, state.savedItems);
+    if (warns.length) {
+      var okGo = false;
+      try { okGo = typeof root.confirm === 'function' ? root.confirm(warns.join('\n\n') + '\n\nLa extensión no publica nada por ti, pero la decisión es tuya. ¿Cargarlo de todos modos?') : true; } catch (e) { okGo = true; }
+      if (!okGo) return;
+    }
+    // Registra la carga (solo en local) para poder avisar si se repite.
+    rec.importedAt = VA.exports.importHistory(rec).concat([Date.now()]).slice(-20);
+    VA.exports.saveRecord(rec).then(function () { renderSavedPane(); }, function () { /* sin historial: no bloquea */ });
+    var photos = Array.isArray(rec.photos) ? rec.photos : [];
+    state.pendingImport = { id: rec.id, data: rec.data || {}, photos: photos, photosAttached: false, fieldsApplied: false };
+    state.importedRef = { id: rec.id, data: rec.data || {}, at: Date.now() };
+    var photoRes = { ok: false, count: 0 };
+    if (photos.length) {
+      photoRes = attachPhotosToForm(photos);
+      state.pendingImport.photosAttached = photoRes.ok;
+    }
+    var msg = [];
+    if (photoRes.ok) msg.push(photoRes.count === 1 ? '1 foto adjuntada' : photoRes.count + ' fotos adjuntadas');
+    else if (photos.length) msg.push('no se ha encontrado el selector de fotos en esta página');
+    if (state.snapshot) {
+      applyPendingImport();
+    } else {
+      msg.push('los datos se escribirán cuando aparezca el formulario de título y descripción');
+    }
+    renderSavedPane();
+    if (msg.length) showToast(msg.join(' · '), photoRes.ok || !photos.length ? 'ok' : 'warn', 5600);
+  }
+
+  function exportCurrentItem() {
+    if (state.exporting) return;
+    if (!state.snapshot) { showToast('Abre la edición de un anuncio para poder guardarlo.', 'warn'); return; }
+    if (!VA.exports || typeof VA.exports.saveRecord !== 'function') {
+      showToast('El almacén local de la extensión no está disponible.', 'warn');
+      return;
+    }
+    var snap = VA.extract.readForm() || state.snapshot;
+    var images = [];
+    try { images = VA.extract.readImages(document).slice(0, VA.exports.MAX_EXPORT_PHOTOS || 20); } catch (e) { images = []; }
+    state.exporting = true;
+    state.exportError = '';
+    state.exportProgress = images.length ? 'Preparando fotos…' : 'Guardando datos…';
+    renderSavedPane();
+
+    var photos = [];
+    var failures = 0;
+    var lastError = '';
+    var idx = 0;
+
+    function setProgress(txt) {
+      state.exportProgress = txt;
+      var lbl = shadow && shadow.querySelector('[data-saved-export]');
+      if (lbl) lbl.textContent = txt;
+    }
+
+    function nextPhoto() {
+      if (idx >= images.length) return Promise.resolve();
+      var i = idx++;
+      var im = images[i] || {};
+      setProgress('Guardando foto ' + (i + 1) + ' de ' + images.length + '…');
+      return photoBlobFromSrc(im.src).then(function (blob) {
+        var type = normalizeImageType(blob && blob.type);
+        if (!/^image\/(jpeg|png|webp)$/i.test(type)) {
+          return convertPhotoToJpeg(blob).then(function (jpeg) {
+            photos.push({
+              name: VA.exports.photoName(photos.length, 'image/jpeg'),
+              type: 'image/jpeg',
+              blob: jpeg,
+              width: im.width || 0,
+              height: im.height || 0
+            });
+          }, function (err) {
+            failures++;
+            lastError = String((err && err.message) || err || '');
+          });
+        }
+        photos.push({
+          name: VA.exports.photoName(photos.length, type),
+          type: type,
+          blob: blob,
+          width: im.width || 0,
+          height: im.height || 0
+        });
+      }, function (err) {
+        failures++;
+        lastError = String((err && err.message) || err || '');
+      }).then(nextPhoto);
+    }
+
+    nextPhoto().then(function () {
+      var now = Date.now();
+      var record = {
+        id: 'exp-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        createdAt: now,
+        updatedAt: now,
+        sourceItemId: /^item-/.test(state.itemKey) ? state.itemKey : '',
+        sourceUrl: location.href,
+        data: VA.exports.buildDataFromSnapshot(snap),
+        photos: photos,
+        skippedPhotos: failures
+      };
+      return VA.exports.saveRecord(record).then(function () { return record; });
+    }).then(function (record) {
+      state.exporting = false;
+      state.exportProgress = '';
+      state.exportError = '';
+      var n = record.photos.length;
+      var msg = 'Anuncio guardado: ' + n + (n === 1 ? ' foto' : ' fotos') + (failures ? ' · ' + failures + ' foto(s) no se han podido leer' : '') + '.';
+      showToast(msg, failures ? 'warn' : 'ok', 5400);
+      loadSavedItems();
+    }, function (err) {
+      state.exporting = false;
+      state.exportProgress = '';
+      state.exportError = 'No se ha podido guardar el anuncio: ' + String((err && err.message) || err || 'error') + (lastError ? ' (' + lastError + ')' : '');
+      renderSavedPane();
+      showToast(state.exportError, 'warn', 6000);
+    });
+  }
+
+  function loadSavedItems() {
+    if (!VA.exports || typeof VA.exports.listSaved !== 'function') return;
+    if (state.savedLoading) return;
+    state.savedLoading = true;
+    state.savedError = '';
+    VA.exports.listSaved().then(function (items) {
+      state.savedLoading = false;
+      state.savedLoaded = true;
+      state.savedItems = Array.isArray(items) ? items : [];
+      renderSavedPane();
+    }, function (err) {
+      state.savedLoading = false;
+      state.savedLoaded = true;
+      state.savedError = 'No se han podido leer los anuncios guardados: ' + String((err && err.message) || err || 'error');
+      renderSavedPane();
+    });
+  }
+
+  function deleteSavedItem(id) {
+    if (!id || state.exporting) return;
+    var rec = null;
+    for (var i = 0; i < state.savedItems.length; i++) {
+      if (state.savedItems[i] && state.savedItems[i].id === id) { rec = state.savedItems[i]; break; }
+    }
+    var label = rec && rec.data && rec.data.title ? '«' + rec.data.title + '»' : 'este anuncio guardado';
+    var ok = true;
+    try { ok = typeof root.confirm === 'function' ? root.confirm('¿Borrar ' + label + '? Se eliminarán también sus fotos guardadas en este navegador.') : true; } catch (e) { ok = true; }
+    if (!ok) return;
+    VA.exports.removeSaved(id).then(function () {
+      state.savedItems = state.savedItems.filter(function (it) { return it && it.id !== id; });
+      if (state.importedRef && state.importedRef.id === id) state.importedRef = null;
+      if (state.pendingImport && state.pendingImport.id === id) state.pendingImport = null;
+      renderSavedPane();
+      showToast('Anuncio guardado eliminado', 'info');
+    }, function (err) {
+      showToast('No se ha podido borrar: ' + String((err && err.message) || err || 'error'), 'warn', 5200);
+    });
+  }
+
+  function deleteAllSavedItems() {
+    var n = state.savedItems.length;
+    if (!n || state.exporting) return;
+    var ok = true;
+    try { ok = typeof root.confirm === 'function' ? root.confirm('¿Borrar los ' + n + ' anuncios guardados? Se eliminarán también todas sus fotos guardadas en este navegador. No se puede deshacer.') : true; } catch (e) { ok = true; }
+    if (!ok) return;
+    VA.exports.clearSaved().then(function () {
+      state.savedItems = [];
+      state.importedRef = null;
+      state.pendingImport = null;
+      renderSavedPane();
+      showToast('Anuncios guardados eliminados', 'info');
+    }, function (err) {
+      showToast('No se ha podido borrar: ' + String((err && err.message) || err || 'error'), 'warn', 5200);
+    });
+  }
+
+  function savedFieldsHtml(d) {
+    d = d || {};
+    var rows = [
+      ['Categoría', d.category], ['Marca', d.brand], ['Talla', d.size],
+      ['Estado', d.condition], ['Color', d.color], ['Material', d.material]
+    ];
+    (d.extras || []).forEach(function (ex) {
+      if (ex && ex.value) rows.push([ex.label || 'Extra', ex.value]);
+    });
+    return rows.filter(function (r) { return r[1]; }).map(function (r) {
+      return '<span class="saved-field"><b>' + esc(r[0]) + ':</b> ' + esc(r[1]) + '</span>';
+    }).join('');
+  }
+
+  function renderImportedRef() {
+    var ref = state.importedRef;
+    if (!ref || !ref.data) return '';
+    var fields = savedFieldsHtml(ref.data);
+    if (!fields) return '';
+    return '<div class="saved-ref"><b>Datos del anuncio importado (rellénalos en Vinted)</b>' +
+      '<span class="hint" style="margin:0">La extensión escribe título, descripción y precio; categoría, marca, talla, estado, color, material y extras hay que seleccionarlos en los desplegables de Vinted:</span>' +
+      '<div class="saved-fields">' + fields + '</div></div>';
+  }
+
+  function savedCardHtml(rec) {
+    var d = rec.data || {};
+    var photos = Array.isArray(rec.photos) ? rec.photos : [];
+    var meta = [];
+    meta.push(photos.length === 1 ? '1 foto' : photos.length + ' fotos');
+    if (rec.skippedPhotos) meta.push(rec.skippedPhotos + ' sin leer');
+    var nImp = VA.exports.importHistory(rec).length;
+    if (nImp) meta.push('cargado ' + (nImp === 1 ? '1 vez' : nImp + ' veces'));
+    meta.push(VA.exports.formatBytes(VA.exports.recordBytes(rec)));
+    var date = savedDateLabel(rec.updatedAt || rec.createdAt);
+    if (date) meta.push(date);
+    var fields = savedFieldsHtml(d);
+    var desc = String(d.description || '');
+    var canImport = isImportContext();
+    return '<div class="saved-card" data-saved-id="' + esc(rec.id) + '">' +
+      '<div class="saved-title">' + esc(d.title || 'Sin título') + (d.priceRaw ? ' <span style="font-weight:500;color:#5f7379">· ' + esc(d.priceRaw) + '</span>' : '') + '</div>' +
+      '<div class="saved-meta">' + esc(meta.join(' · ')) + '</div>' +
+      (desc ? '<div class="saved-desc">' + esc(desc.slice(0, 180)) + (desc.length > 180 ? '…' : '') + '</div>' : '') +
+      (fields ? '<div class="saved-fields">' + fields + '</div>' : '') +
+      '<div class="saved-card-actions">' +
+        (canImport ? '<button class="btn-export" type="button" data-saved-import="' + esc(rec.id) + '"' + (state.exporting ? ' disabled' : '') + '>Cargar en este artículo nuevo</button>' : '') +
+        '<button class="link-btn" type="button" data-saved-remove="' + esc(rec.id) + '"' + (state.exporting ? ' disabled' : '') + '>Borrar</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderSavedPane() {
+    var pane = els.paneSaved;
+    if (!pane) return;
+    if (els.savedCount) els.savedCount.textContent = state.savedItems && state.savedItems.length ? String(state.savedItems.length) : '';
+    var btnTxt = state.exporting ? (state.exportProgress || 'Guardando…') : 'Guardar este anuncio (datos + fotos)';
+    var html = '<div class="section">' +
+      '<h3>Copiar este anuncio para republicarlo</h3>' +
+      '<p class="hint" style="margin-top:0"><b>Uso responsable:</b> los Términos de Vinted prohíben eliminar y volver a publicar el mismo artículo varias veces o varios artículos en bloque. Úsalo con un anuncio concreto y de forma puntual. Guarda en este navegador el título, la descripción, el precio, los datos del formulario y las fotos del anuncio abierto. Después puedes borrarlo en Vinted y volver a publicarlo más tarde sin descargar y subir las fotos a mano.</p>' +
+      '<div class="saved-actions">' +
+        '<button class="btn-export" type="button" data-saved-export' + (!state.snapshot || state.exporting ? ' disabled' : '') + '>' + esc(btnTxt) + '</button>' +
+        (!state.snapshot ? '<span class="hint" style="margin:0">Abre la edición de un anuncio (o espera a que aparezca el formulario) para poder guardarlo.</span>' : '') +
+      '</div>' +
+      (state.exportError ? '<p class="hint" style="color:#b42318">' + esc(state.exportError) + '</p>' : '') +
+      renderImportedRef() +
+    '</div>' +
+    '<div class="items-head"><h3>Anuncios guardados (' + state.savedItems.length + ')</h3>' +
+      (state.savedLoaded ? '<button class="link-btn" type="button" data-saved-refresh>↻ Actualizar</button>' : '') +
+      (state.savedItems.length ? '<button class="link-btn" type="button" data-saved-clear' + (state.exporting ? ' disabled' : '') + '>Borrar todos</button>' : '') +
+    '</div>';
+    if (state.savedLoading && !state.savedLoaded) {
+      html += '<div class="empty">Leyendo anuncios guardados…</div>';
+    } else if (state.savedError) {
+      html += '<div class="empty">' + esc(state.savedError) + '</div>';
+    } else if (!state.savedItems.length) {
+      html += '<div class="empty">Todavía no hay anuncios guardados. Abre la edición de uno de tus anuncios, entra en esta pestaña y pulsa «Guardar este anuncio».</div>';
+    } else {
+      html += state.savedItems.map(savedCardHtml).join('');
+    }
+    if (!isImportContext() && state.savedItems.length) {
+      html += '<p class="hint">Para volver a publicar uno, pulsa <b>Vender</b> en Vinted, abre esta sidebar en la página de artículo nuevo y pulsa «Cargar en este artículo nuevo».</p>';
+    }
+    html += '<p class="privacy" style="margin-top:12px">Los anuncios guardados (datos y fotos) se almacenan solo en este navegador (IndexedDB local) y no se envían a ningún servidor. Las fotos se leen del propio anuncio abierto (o del CDN de Vinted con el permiso de la extensión) y se borran al pulsar «Borrar» o al limpiar los datos del sitio.</p>';
+    pane.innerHTML = html;
+  }
+
+  function onSavedClick(ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!btn || btn.disabled) return;
+    if (btn.hasAttribute('data-saved-export')) { exportCurrentItem(); return; }
+    if (btn.hasAttribute('data-saved-refresh')) { loadSavedItems(); return; }
+    if (btn.hasAttribute('data-saved-clear')) { deleteAllSavedItems(); return; }
+    var removeId = btn.getAttribute('data-saved-remove');
+    if (removeId) { deleteSavedItem(removeId); return; }
+    var importId = btn.getAttribute('data-saved-import');
+    if (importId) { importSavedItem(importId); }
   }
 
   // Contenido de análisis dentro de la página única «Análisis y propuesta»
@@ -1250,7 +1867,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var s = state.snapshot, p = state.proposal;
     if (!pane) return;
     if (!s || !p) {
-      pane.innerHTML = '<div class="empty">Aún no hay datos. Abre la edición de un artículo y pulsa «↻ Releer».</div>';
+      pane.innerHTML = '<div class="empty">Aún no hay datos. Abre la edición de un artículo o crea uno nuevo y pulsa «↻ Releer».</div>';
       updateFooter();
       return;
     }
@@ -1619,8 +2236,19 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.open = true;
     if (host) host.classList.add('va-open');
     bindRuntimeMessages();
-    if (!state.snapshot) loadFromForm();
-    else syncOpenList();
+    loadSavedItems();
+    if (!state.snapshot) {
+      loadFromForm();
+      // En el paso de fotos de un artículo nuevo no hay formulario de texto:
+      // se abre directamente la pestaña «Guardados» para poder importar.
+      if (!state.snapshot && common.isNewItemUrl(location.href) && state.tab === 'proposal') setTab('saved', true);
+      renderSavedPane();
+    } else {
+      syncOpenList();
+      refreshDynamicMedia();
+      if (state.analysisDirty) { state.analysisDirty = false; renderAnalysisPane(); }
+      renderSavedPane();
+    }
   }
 
   function closePanel() {
@@ -1630,26 +2258,61 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     persistDraft();
   }
 
+  // Limpia el estado ligado al formulario (no la clave de artículo nuevo ni
+  // una importación pendiente de fotos entre pasos).
+  function cleanupFormState() {
+    if (state.snapshot) persistDraft();
+    clearTimeout(state.persistTimer);
+    clearTimeout(state.syncTimer);
+    state.imageSeq++;
+    state.snapshot = null;
+    state.proposal = null;
+    state.imageAnalysis = null;
+    state.imagesSig = '';
+    state.analysisDirty = false;
+    state.itemKey = '';
+    state.appliedOk = false;
+    state.lastThumbSent = '';
+    state.exportError = '';
+    resetAiRun();
+  }
+
   function setHasForm(has) {
     has = !!has;
     var was = state.hasForm;
     state.hasForm = has;
     if (host) host.classList.toggle('va-has-form', has);
-    if (has && !state.snapshot) loadFromForm();
-    if (!has && was) {
-      if (state.snapshot) persistDraft();
-      clearTimeout(state.persistTimer);
-      clearTimeout(state.syncTimer);
-      state.imageSeq++;
-      state.snapshot = null;
-      state.proposal = null;
-      state.imageAnalysis = null;
-      state.itemKey = '';
-      state.appliedOk = false;
-      state.lastThumbSent = '';
-      resetAiRun();
+    if (has) {
+      if (!state.snapshot) loadFromForm();
+      if (state.open) { renderAll(); loadSavedItems(); }
+    } else if (was) {
+      cleanupFormState();
+      state.newItemKey = '';
+      state.pendingImport = null;
+      state.importedRef = null;
       leaveOpenList();
       if (state.open) renderAll();
+    }
+  }
+
+  // La página sigue activa (p. ej. /items/new) pero el formulario de texto
+  // aparece o desaparece al cambiar de paso.
+  function setFormAvailable(has) {
+    has = !!has;
+    if (!state.hasForm) return;
+    if (has) {
+      if (!state.snapshot) loadFromForm();
+      var imp = state.pendingImport;
+      if (imp && !imp.fieldsApplied) {
+        setTimeout(function () {
+          if (!state.hasForm || !state.snapshot || state.pendingImport !== imp || imp.fieldsApplied) return;
+          applyPendingImport();
+        }, 220);
+      }
+    } else if (state.snapshot) {
+      cleanupFormState();
+      if (state.open) renderAll();
+      else renderSavedPane();
     }
   }
 
@@ -1669,6 +2332,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   VA.sidebar = {
     ensureMounted: ensureMounted,
     setHasForm: setHasForm,
-    onUrlChange: onUrlChange
+    setFormAvailable: setFormAvailable,
+    onUrlChange: onUrlChange,
+    refreshDynamicMedia: refreshDynamicMedia
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

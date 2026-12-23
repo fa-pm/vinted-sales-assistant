@@ -191,6 +191,7 @@ test('sanea los datos que llegan de las pestañas', async () => {
   assert.equal(item.thumbnail.length, 65536);
 
   assert.equal(bg.sanitizeItem({ title: '   ' }, { id: 5 }).title, 'Anuncio sin título');
+  assert.equal(bg.sanitizeItem({ title: '   ', url: 'https://www.vinted.es/items/new' }, { id: 5 }).title, 'Artículo nuevo');
   assert.equal(bg.sanitizeItem({ changes: -3 }, { id: 5 }).changes, 0);
 });
 

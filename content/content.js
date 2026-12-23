@@ -10,15 +10,32 @@
 
   var lastHref = location.href;
   var lastHasForm = null;
+  var lastFormAvailable = null;
+  var common = VA.common;
 
   function tick() {
     VA.sidebar.ensureMounted();
 
-    var hasForm = VA.extract.isEditFormPresent();
-    if (hasForm !== lastHasForm) {
-      lastHasForm = hasForm;
-      VA.sidebar.setHasForm(hasForm);
+    var formAvailable = VA.extract.isEditFormPresent();
+    // En /items/new la sidebar (y el botón ✦) está disponible en todos los
+    // pasos, también antes de que existan título/descripción, para poder
+    // importar un anuncio guardado y adjuntar sus fotos.
+    var pageActive = formAvailable || !!(common && common.isNewItemUrl(location.href));
+    if (pageActive !== lastHasForm) {
+      lastHasForm = pageActive;
+      VA.sidebar.setHasForm(pageActive);
     }
+    if (pageActive) {
+      if (formAvailable !== lastFormAvailable) {
+        lastFormAvailable = formAvailable;
+        if (typeof VA.sidebar.setFormAvailable === 'function') VA.sidebar.setFormAvailable(formAvailable);
+      }
+    } else {
+      lastFormAvailable = null;
+    }
+
+    // Las fotos pueden añadirse o terminar de cargar más tarde (artículo nuevo).
+    if (formAvailable && typeof VA.sidebar.refreshDynamicMedia === 'function') VA.sidebar.refreshDynamicMedia();
 
     if (location.href !== lastHref) {
       lastHref = location.href;

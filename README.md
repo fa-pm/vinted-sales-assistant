@@ -1,6 +1,6 @@
-# Asistente Vinted — Sidebar para el formulario de edición
+# Asistente Vinted — Sidebar para crear y editar anuncios
 
-Extensión de navegador (Chrome/Edge/Brave, Manifest V3) que muestra una **sidebar dentro de la página de edición de un anuncio de Vinted**. Lee los datos que ya están en el formulario (título, descripción, precio, categoría, marca, estado, color, material, talla y fotos), los analiza localmente y propone un **título, una descripción concisa con hashtags y un precio** que se pueden editar y **escribir directamente en el formulario** (in-place) con un clic.
+Extensión de navegador (Chrome/Edge/Brave, Manifest V3) que muestra una **sidebar dentro del formulario de Vinted al crear un artículo nuevo (`/items/new`) o al editar uno existente (`/items/<id>/edit`)**. Lee los datos que ya están en el formulario (título, descripción, precio, categoría, marca, estado, color, material, talla y fotos), los analiza localmente y propone un **título, una descripción concisa con hashtags y un precio** que se pueden editar y **escribir directamente en el formulario** (in-place) con un clic. En un artículo nuevo basta con subir las fotos y, cuando aparezcan los campos de título y descripción, usar la sidebar; también funciona si rellenas antes algunos campos.
 
 Sin scraping, sin cookies y sin credenciales: la propuesta se calcula en tu navegador mientras editas tu propio anuncio. Opcionalmente puede analizar las fotos con **IA local** llamando directamente a tu propio **LM Studio** (sin servidores intermedios): el modelo y las fotos se quedan en tu ordenador.
 
@@ -13,13 +13,13 @@ Sin scraping, sin cookies y sin credenciales: la propuesta se calcula en tu nave
 1. Abre `chrome://extensions` (o `edge://extensions`, `brave://extensions`).
 2. Activa **Modo de desarrollador**.
 3. Pulsa **Cargar descomprimida** y selecciona la carpeta `vinted-sales-assistant/` (la que contiene `manifest.json`).
-4. Entra en Vinted, abre **Editar** en uno de tus artículos y aparecerá un botón flotante **✦** abajo a la derecha.
+4. Entra en Vinted, pulsa **Vender** (artículo nuevo) o abre **Editar** en uno de tus artículos. En cuanto el formulario muestre los campos de título y descripción aparecerá un botón flotante **✦** abajo a la derecha.
 
 > Firefox: `about:debugging` → «Este Firefox» → «Cargar complemento temporal…» → `manifest.json`. La extensión está pensada y probada para Chromium.
 
 ## Uso
 
-1. En la página de edición del artículo, pulsa el botón **✦**.
+1. En la página de artículo nuevo o de edición, pulsa el botón **✦**.
 2. **Pestaña «Análisis y propuesta»** (todo en una sola página: la propuesta y el botón de IA local)
    - Selector de **tono** (Natural / Minimalista / Con llamada a la acción) e **idioma** (Español / English) y botón «Regenerar».
    - **Título** editable (contador 64).
@@ -38,14 +38,24 @@ Otros botones:
 - **↻ Releer**: vuelve a leer el formulario (útil si has cambiado marca, color, talla… en Vinted) y regenera la propuesta desde cero (descarta el borrador guardado de ese anuncio).
 - **Cerrar (✕)** / **Esc**: cierra la sidebar.
 
+### Guardar un anuncio para borrarlo y republicarlo (pestaña «Guardados»)
+
+Pensado para anuncios antiguos que quieres borrar y volver a subir sin descargar las fotos una a una:
+
+1. Abre la **edición** del anuncio, entra en la pestaña **«Guardados»** y pulsa **«Guardar este anuncio (datos + fotos)»**. Se guardan título, descripción, precio, categoría, marca, talla, estado, color, material, extras y hasta 20 fotos.
+2. Borra el anuncio en Vinted.
+3. Pulsa **Vender**, abre la sidebar (✦) en la página de artículo nuevo, pestaña «Guardados», y pulsa **«Cargar en este artículo nuevo»**: las fotos se adjuntan al selector de fotos del formulario y se escriben título, descripción y precio. Los desplegables (categoría, marca, talla, estado, color, material) los eliges tú en Vinted; la sidebar te muestra los valores guardados como referencia.
+
+Todo se guarda en **IndexedDB del navegador** (origen de Vinted), no se envía a ningún servidor, y se elimina con «Borrar» o al limpiar los datos del sitio. Las fotos se leen del propio anuncio (o del CDN `*.vinted.net` mediante el service worker, sin cookies). La extensión no publica ni borra nada por ti. **Aviso legal:** los Términos de Vinted (ap. 6) prohíben eliminar y volver a publicar el mismo artículo varias veces o varios artículos en bloque; úsalo de forma puntual. La sidebar te pedirá confirmación si repites un anuncio o cargas varios en pocos días.
+
 ### Varios anuncios a la vez (pestaña «Anuncios»)
 
-Puedes abrir la página de **Editar** de varios artículos en pestañas distintas a la vez:
+Puedes tener varios artículos abiertos a la vez en pestañas distintas: tanto páginas de **Editar** como varios **artículos nuevos** sin publicar.
 
-- Cada pestaña de edición se registra sola y aparece en la pestaña **Anuncios** de las demás, con su miniatura, su título, si tiene **cambios pendientes** y su estado («Aplicado en el formulario · falta guardar en Vinted», «Sin cambios pendientes»…).
+- Cada pestaña con formulario se registra sola y aparece en la pestaña **Anuncios** de las demás, con su miniatura, su título, si tiene **cambios pendientes** y su estado («Aplicado en el formulario · falta guardar en Vinted», «Sin cambios pendientes»…). Un artículo nuevo sin título aparece como «Artículo nuevo».
 - Pulsa **«Abrir →»** en cualquier anuncio de la lista para saltar a esa pestaña (se activa la pestaña y su ventana) y abrir su panel automáticamente.
 - El botón flotante **✦** lleva una insignia con el número de **otros anuncios abiertos**, y la pestaña «Anuncios» muestra ese mismo contador.
-- **Cada anuncio guarda su propia propuesta** (título, descripción, precio, tono e idioma) en el `localStorage` de tu navegador, asociada al id del anuncio. Si cambias de pestaña, recargas (F5) o cierras y vuelves a abrir la edición, la propuesta vuelve tal como la dejaste, siempre que el formulario no haya cambiado por tu parte (si lo has editado a mano en Vinted, se descarta el borrador antiguo y se genera una propuesta nueva). Los borradores de más de 30 días se limpian solos.
+- **Cada anuncio guarda su propia propuesta** (título, descripción, precio, tono e idioma) en el `localStorage` de tu navegador, asociada al id del anuncio. En los artículos nuevos todavía no hay id: el borrador se asocia a la pestaña (clave `new-…` guardada en `sessionStorage`, que sobrevive a recargas y a los pasos del formulario), así que dos pestañas de artículo nuevo no se mezclan; al publicar y pasar a la página del anuncio creado se empieza con la clave de su id. Si cambias de pestaña, recargas (F5) o cierras y vuelves a abrir la edición, la propuesta vuelve tal como la dejaste, siempre que el formulario no haya cambiado por tu parte (si lo has editado a mano en Vinted, se descarta el borrador antiguo y se genera una propuesta nueva). Los borradores de más de 30 días se limpian solos.
 - «Aplicar» y «↻ Releer» actúan **solo sobre el anuncio de la pestaña en la que estás**; nunca tocan los demás.
 - La lista de pestañas abiertas vive solo en memoria local (`chrome.storage.session` del service worker, se borra al cerrar el navegador) y se sincroniza entre pestañas con mensajes internos de la extensión. No sale nada a la red.
 
@@ -60,7 +70,7 @@ La página **«Análisis y propuesta»** incluye una sección **«Análisis con 
 
 Qué ocurre:
 
-- Se envían al modelo local hasta **6 fotos** del anuncio, reducidas a **768 px** en JPEG. La extensión intenta leerlas de la página; si el CDN no deja por CORS, el service worker las descarga de `*.vinted.net` (solo imágenes de ese CDN, sin cookies) para pasarlas al modelo.
+- Se envían al modelo local hasta **6 fotos** del anuncio, reducidas a **768 px** en JPEG. La extensión intenta leerlas de la página (incluidas las fotos recién subidas en un artículo nuevo, que el navegador muestra como `blob:`); si el CDN no deja por CORS, el service worker las descarga de `*.vinted.net` (solo imágenes de ese CDN, sin cookies) para pasarlas al modelo.
 - El prompt obliga al modelo a describir **solo lo visible** y a dejar vacío lo que no distinga, con la misma política de «no inventar» (nada de marcas, tallas, medidas ni elogios que no se vean). Además se le envía el **título y la descripción actuales** del anuncio para que su `resumen` sea una descripción nueva que **mezcle** lo que se ve en las fotos con la información útil de lo ya escrito (sin repetir marca, color, talla ni estado, que van en su ficha, y sin hashtags). Se le pide un JSON estricto (`tipo`, `color`, `material`, `estado`, `detalles`, `palabras_clave`, `resumen`, `confianza`); si el modelo o el servidor no admiten `json_schema`, se reintenta sin modo estructurado y se extrae el JSON de la respuesta (aunque venga en un bloque markdown o con texto de razonamiento alrededor).
 - Al terminar, la **propuesta se actualiza automáticamente**: el **título** se genera desde la plantilla si el campo está vacío o, si ya hay título escrito, se conserva y se completa con el tipo/color que vea la IA (si el formulario no los trae), la marca y la talla, sin duplicar ni pasar de 64 caracteres. La **descripción** mantiene la ficha (**Marca, Color, Material, Talla y Estado**) y mete **dentro de «Detalles»** la descripción nueva que devuelve la IA (ya mezclada con lo visible y lo existente), en una sola línea; el texto antiguo no se pega aparte, solo sirve de contexto al modelo, y si los campos de texto están vacíos se genera desde la plantilla. El precio se mantiene. El botón **«Añadir resumen a la descripción»** sigue disponible para reinsertar el resumen si lo quitas a mano, y **«Quitar resultado»** elimina la IA y regenera la propuesta solo con los datos del formulario. La IA nunca escribe en el formulario de Vinted por su cuenta: sigues teniendo que pulsar «Aplicar».
 - El resultado (y el modelo/servidor configurados) se guarda con el borrador de ese anuncio y se restaura al volver a él. «↻ Releer» lo descarta.
@@ -82,7 +92,7 @@ La propuesta (título, descripción, hashtags y precio) es lógica local determi
 - **Talla**: solo se acepta un valor con forma de talla real (Única, XS–XXXL, 38, 38/40, 6-7 años, 12 meses, M (38)…). Cualquier otro valor (por ejemplo el `"on"` de un checkbox) se descarta y no aparece ni en título, ni en descripción, ni en hashtags.
 - **Hashtags**: categoría (singular/plural), combinación categoría+color tal como aparece en el título (`#mochilanegra`), marca, color, materiales, estado, talla y hasta 4 palabras clave del título/descripción, sin duplicados y filtrando palabras vacías; máximo 12.
 - **Precio**: compara el precio actual con las estrategias que Vinted ya muestra en el formulario.
-- **Imágenes**: cuenta las fotos, avisa si hay pocas y estima el color dominante del centro de la primera foto (aprox.). Si el CDN de imágenes no permite leer píxeles (CORS), simplemente se omite esa estimación.
+- **Imágenes**: cuenta las fotos, avisa si hay pocas y estima el color dominante del centro de la primera foto (aprox.). Si el CDN de imágenes no permite leer píxeles (CORS), simplemente se omite esa estimación. En un artículo nuevo las miniaturas pueden añadirse o terminar de cargar **después** de que aparezcan los campos de título y descripción: la extensión vuelve a leerlas cada segundo (también si Vinted las pinta como `background-image`) y actualiza las fotos, la miniatura, el color dominante y los avisos sin tocar lo que estés escribiendo en la propuesta ni el borrador.
 
 La propuesta es determinista e **idempotente**: si aplicas la propuesta y vuelves a leer, la propuesta regenerada coincide con lo aplicado («Sin cambios»).
 
@@ -107,13 +117,13 @@ En los términos consultados **no hay una autorización expresa** para usar exte
 
 | Norma de Vinted | Qué hace la extensión | Riesgo |
 | --- | --- | --- |
-| Herramientas externas: bots, scraping, spiders (ap. 6) | Solo se activa cuando abres la página de **Editar** de tu propio anuncio y pulsas ✦ o «Aplicar». Lee el formulario de esa pestaña y no recorre el catálogo ni otras páginas. No automatiza publicar, guardar, comprar, vender, mensajes, favoritos ni promoción. | **Residual**: la cláusula puede interpretarse de forma amplia; no hay autorización expresa de Vinted. |
-| No perturbar el funcionamiento del Sitio (ap. 6) | Sin peticiones a Vinted (ni API, ni endpoints internos, ni cookies). Un content script comprueba cada 1 s si existe el formulario de edición (`#title` y `#description` visibles) y lee los campos solo al abrir o pulsar «↻ Releer». La UI vive en un Shadow DOM aislado. | Bajo |
+| Herramientas externas: bots, scraping, spiders (ap. 6) | Solo se activa cuando abres el formulario de **artículo nuevo o de edición** de tu propio anuncio y pulsas ✦ o «Aplicar». Lee el formulario de esa pestaña y no recorre el catálogo ni otras páginas. No automatiza publicar, guardar, comprar, vender, mensajes, favoritos ni promoción. | **Residual**: la cláusula puede interpretarse de forma amplia; no hay autorización expresa de Vinted. |
+| No perturbar el funcionamiento del Sitio (ap. 6) | Sin peticiones a Vinted (ni API, ni endpoints internos, ni cookies). Un content script comprueba cada 1 s si existe el formulario (campos de título y descripción visibles, en `/items/new` o en `/items/<id>/edit`) y lee los campos solo al abrir o pulsar «↻ Releer». La UI vive en un Shadow DOM aislado. | Bajo |
 | Minería de datos, scraping, ingeniería inversa (ap. 6) | No extrae datos de otros usuarios ni del catálogo; no descarga HTML ni tokens. Las únicas imágenes que se leen son las fotos del propio anuncio, y solo si activas la IA, desde `*.vinted.net`. Código legible, sin ofuscar, sin `eval` ni código remoto. | Bajo |
-| Borrar y republicar en bloque (ap. 6) | No publica, guarda, borra ni duplica anuncios; no hace clic en botones de Vinted. Solo escribe en los campos título, descripción y precio cuando pulsas «Aplicar» en esa pestaña. | Nulo |
+| Borrar y republicar en bloque (ap. 6) | No publica, guarda, borra ni duplica anuncios en Vinted; no hace clic en botones de Vinted. La pestaña «Guardados» **facilita** borrar y volver a publicar a mano un anuncio, así que añade salvaguardas: aviso destacado, confirmación si ese anuncio ya se cargó antes o si has cargado 3 o más en 7 días, contador «cargado N veces» (solo local) y nada de cargas masivas ni automáticas. | **Bajo-medio**: depende de que la uses puntualmente, un anuncio cada vez. Borrar y republicar repetidamente el mismo artículo, o varios en bloque, incumple los Términos. |
 | Contenido veraz y propio (ap. 14) | Usa solo los datos del formulario y el texto existente; con IA, solo lo visible en las fotos del anuncio más esos datos, con instrucciones explícitas de no inventar. Aun así el modelo puede equivocarse: la propuesta es un borrador editable que debes revisar antes de guardar. | Bajo (depende de tu revisión) |
 | Mensajes, reseñas y spam (ap. 12) | No participa en mensajes privados, valoraciones ni promoción. | Nulo |
-| Datos personales y privacidad | No usa cookies, credenciales, cuentas ni telemetría. Solo guarda en tu navegador: `chrome.storage.session` (`va:openItems`, en memoria), `localStorage` de la página (`va:draft:<id>` y `va:ai:config`). Con IA, las fotos y el texto viajan **solo** a tu LM Studio local (`localhost` / `127.0.0.1`); nada sale a terceros. | Bajo |
+| Datos personales y privacidad | No usa cookies, credenciales, cuentas ni telemetría. Solo guarda en tu navegador: `chrome.storage.session` (`va:openItems`, en memoria), `localStorage` de la página (`va:draft:<id>` o `va:draft:new-…` y `va:ai:config`) y `sessionStorage` (`va:new-item-key`). Con IA, las fotos y el texto viajan **solo** a tu LM Studio local (`localhost` / `127.0.0.1`); nada sale a terceros. | Bajo |
 
 ### Cómo corroborarlo tú mismo
 
@@ -125,25 +135,25 @@ En los términos consultados **no hay una autorización expresa** para usar exte
    grep -rnE "document\.cookie|chrome\.cookies|chrome\.webRequest|chrome\.scripting|Authorization|eval\(|new Function" --include='*.js' --exclude-dir=tests --exclude-dir=demo .
    ```
 
-   El primer comando solo debe encontrar `importScripts('content/common.js')` y el `fetch(url, o)` interno de `fetchWithTimeout`; el segundo no debe devolver nada.
-3. **Prueba en vivo sin IA**: abre la edición de un anuncio, abre DevTools → **Network**, pulsa «Vaciar», usa la sidebar (abrir, regenerar, aplicar). No debe aparecer ninguna petición a `vinted.es`, `vinted.com` ni a otros dominios. Con la IA, las peticiones al modelo se ven en el *service worker* (`chrome://extensions` → «Service worker» → pestaña Network) o en los logs de LM Studio: solo `localhost`/`127.0.0.1` y, como mucho, alguna foto de `images*.vinted.net`.
+   El primer comando solo debe encontrar `importScripts('content/common.js')`, el `fetch(url, o)` interno de `fetchWithTimeout` y el `fetch(src)` de `content/ai.js`, que únicamente se usa para leer una URL `blob:` de la propia página (fotos recién subidas en un artículo nuevo) y convertirla a data-URI antes de enviarla al modelo local; el segundo no debe devolver nada.
+3. **Prueba en vivo sin IA**: abre la edición de un anuncio (o un artículo nuevo hasta el paso de título y descripción), abre DevTools → **Network**, pulsa «Vaciar», usa la sidebar (abrir, regenerar, aplicar). No debe aparecer ninguna petición a `vinted.es`, `vinted.com` ni a otros dominios. Con la IA, las peticiones al modelo se ven en el *service worker* (`chrome://extensions` → «Service worker» → pestaña Network) o en los logs de LM Studio: solo `localhost`/`127.0.0.1` y, como mucho, alguna foto de `images*.vinted.net`.
 4. **Escritura solo manual**: el botón «Aplicar» es el único que llama a `VA.apply.applyChanges` (`content/apply.js`), y solo escribe título, descripción y precio con eventos `input`/`change`. No hay clics sintéticos ni llamadas a la API. La IA nunca escribe en el formulario.
-5. **Almacenamiento**: en DevTools → Application → Local Storage de Vinted solo aparecen claves con prefijo `va:` (`va:draft:<id>`, `va:ai:config`). La lista de pestañas abiertas vive en `chrome.storage.session` y se borra al cerrar el navegador. Los borradores de más de 30 días se eliminan solos.
+5. **Almacenamiento**: en DevTools → Application → Local Storage de Vinted solo aparecen claves con prefijo `va:` (`va:draft:<id>`, `va:draft:new-…`, `va:ai:config`); en Session Storage, `va:new-item-key`. La lista de pestañas abiertas vive en `chrome.storage.session` y se borra al cerrar el navegador. Los borradores de más de 30 días se eliminan solos.
 6. **Prueba negativa**: cierra LM Studio o deniega el permiso de host y pulsa «Analizar fotos con IA»: debe mostrar un error claro sin hacer ninguna petición a Vinted ni a otros servidores.
-7. **Tests**: `npm test` ejecuta 47 pruebas con `node:test` sin tocar Vinted (usan datos de ejemplo y un `chrome.*` falso).
+7. **Tests**: `npm test` ejecuta 56 pruebas con `node:test` sin tocar Vinted (usan datos de ejemplo y un `chrome.*` falso).
 
 ### Cómo reducir el riesgo o tener certeza
 
 - Úsala en tu propia cuenta, de forma manual y con poco volumen. No la emplees para lo que los Términos prohíben expresamente (promocionar artículos, añadir a favoritos, republicar en bloque, mensajes masivos) ni en cuentas ajenas.
 - No automatices el guardado ni el envío del formulario: revisa siempre el texto generado (sobre todo el de la IA) y pulsa tú «Guardar» en Vinted.
 - No modifiques la extensión para llamar a la API de Vinted, leer cookies o hacer peticiones en bucle.
-- Si quieres una respuesta oficial, escribe al soporte de Vinted pidiendo confirmación por escrito con este caso concreto: «Uso una extensión de navegador propia y local que, solo cuando pulso un botón en la página de editar mi propio anuncio, lee los campos de ese formulario y rellena título, descripción y precio; no hace scraping ni peticiones a la API, no usa cookies y no automatiza guardar, publicar, mensajes ni favoritos. ¿Está permitido?». Guarda la respuesta.
+- Si quieres una respuesta oficial, escribe al soporte de Vinted pidiendo confirmación por escrito con este caso concreto: «Uso una extensión de navegador propia y local que, solo cuando pulso un botón en la página de crear o editar mi propio anuncio, lee los campos de ese formulario y rellena título, descripción y precio; no hace scraping ni peticiones a la API, no usa cookies y no automatiza guardar, publicar, mensajes ni favoritos. ¿Está permitido?». Guarda la respuesta.
 - Revisa los Términos cada cierto tiempo (versión y fecha indicadas arriba). Si Vinted los cambia, actualiza esta sección.
 - Si la publicas en la Chrome Web Store, cumple además sus políticas (finalidad única, política de privacidad, sin código remoto) y deja claro que es un proyecto **no oficial** no afiliado a Vinted.
 
 ### Otras notas de privacidad
 
-- La extensión solo lee el DOM de la página abierta (los campos del formulario de edición). No hace crawling ni scraping, ni envía datos a terceros.
+- La extensión solo lee el DOM de la página abierta (los campos del formulario de artículo nuevo o de edición). No hace crawling ni scraping, ni envía datos a terceros.
 - Si conectas LM Studio, las fotos del anuncio y los datos del formulario viajan únicamente a tu modelo local; nada se envía a la nube ni a otros servidores.
 - La UI vive en un Shadow DOM aislado para no alterar los estilos ni el comportamiento de Vinted.
 
@@ -152,23 +162,25 @@ En los términos consultados **no hay una autorización expresa** para usar exte
 ```
 vinted-sales-assistant/
 ├── manifest.json            # MV3, permiso storage, host_permissions solo localhost + vinted.net (IA local), service worker y content scripts
-├── background.js            # Service worker: lista de pestañas de edición abiertas y salto entre ellas; puente con LM Studio local y fotos del CDN
+├── background.js            # Service worker: lista de pestañas con anuncios abiertos (nuevos o en edición) y salto entre ellas; puente con LM Studio local y fotos del CDN
 ├── grant.html / grant.js    # Página de la extensión para conceder los permisos de host que Chrome retiene al actualizar
 ├── content/
-│   ├── common.js            # Utilidades compartidas: texto, validación de tallas, URL de LM Studio local y mensajería con la extensión
-│   ├── extract.js           # Lee el formulario (campos, talla heurística, fotos, estrategias de precio) y analiza color de fotos
+│   ├── common.js            # Utilidades compartidas: texto, validación de tallas, detección de /items/new, URL de LM Studio local y mensajería con la extensión
+│   ├── extract.js           # Lee el formulario nuevo o de edición (selectores con alternativas y por etiqueta, talla heurística, fotos, estrategias de precio) y analiza color de fotos
 │   ├── analyze.js           # Genera título, descripción, hashtags, precio sugerido y avisos (lógica pura, testeable)
-│   ├── apply.js             # Escritura in-place compatible con inputs controlados (setter nativo + input/change + _valueTracker)
+│   ├── apply.js             # Escritura in-place compatible con inputs/textarea controlados (setter nativo + input/change + _valueTracker) y con contenteditable
 │   ├── ai.js                # IA local opcional: prompt, preparación de fotos (JPEG reducido), petición a LM Studio vía service worker, parseo e inserción en la descripción
 │   ├── sidebar.js           # Sidebar y FAB en Shadow DOM, estado, render, eventos (incluye configuración y resultado de la IA)
 │   └── content.js           # Bootstrap: detecta el formulario (también en navegación SPA) y avisa a la sidebar
 ├── demo/
 │   ├── edit-form.html       # Formulario de edición de ejemplo para probar sin abrir Vinted
 │   └── mock-chrome.js       # Solo demo: emula chrome.runtime/service worker entre pestañas y el puente con LM Studio (la extensión real no lo carga)
+├── content/exports.js       # Guardado local de anuncios (datos + fotos) en IndexedDB
 ├── tests/
 │   ├── analyze.test.js      # Tests con node:test (generación, precio, parseo, idempotencia…)
 │   ├── ai.test.js           # Tests de la IA local (URLs locales, prompt multimodal, parseo de JSON, inserción en descripción, rechazos)
-│   └── background.test.js   # Tests del service worker con un chrome.* falso (registro, salida, foco, IA local y descarga de imágenes)
+│   ├── background.test.js   # Tests del service worker con un chrome.* falso (registro, salida, foco, IA local y descarga de imágenes)
+│   └── common.test.js       # Tests de utilidades compartidas (detección de la URL /items/new)
 ├── package.json
 ├── LICENSE
 └── README.md
@@ -189,11 +201,11 @@ La demo incluye un formulario de edición de ejemplo (precio con recomendaciones
 
 **IA local en la demo**: `mock-chrome.js` también emula el puente con LM Studio, pero como la petición la hace la propia página de la demo (no el service worker), LM Studio debe tener activado **«Enable CORS»** en *Developer → Server Settings* (en la extensión real no hace falta: el service worker tiene permiso de host y salta CORS). Si prefieres no tocar LM Studio, puedes probar el flujo con cualquier servidor local compatible con OpenAI que envíe `Access-Control-Allow-Origin`. La demo lleva tres fotos SVG de ejemplo que se convierten a JPEG recortado a 768 px antes de enviarse, igual que en Vinted.
 
-Tests (`npm test`): 47 pruebas con `node:test` (lógica de propuesta, combinación del título y la descripción nueva sin duplicar el texto antiguo y generación desde plantilla, service worker de pestañas con registros simultáneos, IA local: validación de URLs locales, prompt multimodal, parseo de JSON con markdown/razonamiento, inserción en descripción, listado de modelos con detección de VLM, errores de servidor/red, descarga de imágenes solo del CDN de Vinted).
+Tests (`npm test`): 48 pruebas con `node:test` (lógica de propuesta, combinación del título y la descripción nueva sin duplicar el texto antiguo y generación desde plantilla, service worker de pestañas con registros simultáneos, IA local: validación de URLs locales, prompt multimodal, parseo de JSON con markdown/razonamiento, inserción en descripción, listado de modelos con detección de VLM, errores de servidor/red, descarga de imágenes solo del CDN de Vinted, detección de la página de artículo nuevo).
 
 ## Limitaciones y mantenimiento
 
-- Los selectores se basan en el HTML real de edición (`#title`, `#description`, `#price`, `#category`, `#brand`, `#condition`, `#color`, `#material`, y `data-testid` como `title--input`, `price-input--input`, `pricing-strategy-item-*`). Si Vinted cambia el DOM, basta ajustar `FIELD_SELECTORS` y los `data-testid` de `readPriceStrategies` en `content/extract.js`.
+- Los selectores se basan en el HTML real de edición (`#title`, `#description`, `#price`, `#category`, `#brand`, `#condition`, `#color`, `#material`, y `data-testid` como `title--input`, `price-input--input`, `pricing-strategy-item-*`). Para el formulario de **artículo nuevo** (`/items/new`), donde los campos pueden no tener `id`/`name`/`data-testid` estables y el formulario va por pasos, `getField` prueba primero esos selectores, luego `data-testid`/`id`/`name`/`aria-label`/`placeholder` parciales (en español e inglés) y, como último recurso, busca el campo asociado a una `<label>` que diga «Título», «Descripción» o «Precio». Si Vinted cambia el DOM, basta ajustar `FIELD_SELECTORS`, `LABEL_TEXT_RE` y los `data-testid` de `readPriceStrategies` en `content/extract.js`.
 - **Talla**: no siempre es un `input` con `id="size"`; hay varias heurísticas (input directo, grupos accesibles con título «Talla», etiquetas de texto y, como último recurso, búsqueda en el título/descripción marcándola como «en el texto»). Si no aparece, la sidebar lo indica.
 - El título, la descripción y los hashtags base son una plantilla editable determinista, no IA generativa; el resumen opcional de la IA local es orientativo y depende del modelo de visión que cargues en LM Studio (revísalo siempre antes de aplicarlo). El análisis de color es aproximado y depende de CORS/canvas.
 - La IA local solo se comunica con `http://localhost` / `http://127.0.0.1` (sin HTTPS ni autenticación) y con el CDN de imágenes de Vinted; si tu LM Studio usa otro puerto, cambia la URL en «Configurar LM Studio». Los modelos sin visión pueden devolver texto poco fiable o rechazar las imágenes: usa uno de tipo VLM.

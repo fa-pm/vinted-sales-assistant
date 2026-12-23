@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Asistente Vinted — Descripciones optimizadas",
-  "version": "2.4.0",
-  "description": "Lee el formulario de edición de Vinted y propone título, descripción, hashtags y precio. IA local opcional con LM Studio.",
+  "version": "2.6.0",
+  "description": "Lee el formulario de Vinted (anuncio nuevo o edición) y propone título, descripción, hashtags y precio. IA local opcional con LM Studio.",
   "permissions": ["storage"],
   "host_permissions": [
     "http://localhost/*",
@@ -44,6 +44,7 @@
         "content/analyze.js",
         "content/apply.js",
         "content/ai.js",
+        "content/exports.js",
         "content/sidebar.js",
         "content/content.js"
       ],

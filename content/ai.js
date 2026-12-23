@@ -300,6 +300,24 @@
     });
   }
 
+  // Fotos recién subidas en la página de artículo nuevo: el navegador las muestra
+  // con una URL blob: del propio origen, que el service worker no puede descargar.
+  function blobToJpegDataUrl(src, maxSide) {
+    return fetch(src).then(function (res) {
+      if (!res.ok) throw new Error('blob');
+      return res.blob();
+    }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { reject(new Error('blob')); };
+        reader.readAsDataURL(blob);
+      });
+    }).then(function (dataUrl) {
+      return dataUrlToJpeg(dataUrl, maxSide);
+    });
+  }
+
   // Obtiene una foto como data-URI JPEG reducido. Intenta leerla desde la página
   // (canvas con CORS); si el CDN no lo permite, la pide al service worker.
   function getImageDataUrl(src, opts) {
@@ -308,6 +326,13 @@
     src = String(src || '');
     if (!src) return Promise.reject(new Error('sin imagen'));
     if (/^data:image\//i.test(src)) return dataUrlToJpeg(src, maxSide);
+    if (/^blob:/i.test(src)) {
+      return imageToJpegDataUrl(src, maxSide).catch(function () {
+        return blobToJpegDataUrl(src, maxSide);
+      }).catch(function () {
+        throw new Error('no se ha podido leer la foto');
+      });
+    }
     return imageToJpegDataUrl(src, maxSide).catch(function () {
       return new Promise(function (resolve, reject) {
         sendToBackground({ type: 'va:fetch-image', url: src }, function (res) {

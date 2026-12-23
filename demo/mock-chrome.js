@@ -62,12 +62,13 @@
     var items = read();
     var existing = items.filter(function (it) { return it.tabId === tabId; })[0] || null;
     if (existing && info.thumbnail === undefined) info = Object.assign({}, info, { thumbnail: existing.thumbnail });
+    var url = String(info.url || '').slice(0, 600);
     var item = {
       tabId: tabId,
       windowId: null,
       itemKey: String(info.itemKey || '').slice(0, 200),
-      url: String(info.url || '').slice(0, 600),
-      title: String(info.title || 'Anuncio sin título').slice(0, 120),
+      url: url,
+      title: String(info.title || (common.isNewItemUrl(url) ? 'Artículo nuevo' : 'Anuncio sin título')).slice(0, 120),
       thumbnail: String(info.thumbnail || '').slice(0, 65536),
       changes: Math.max(0, Math.min(99, Number(info.changes) || 0)),
       status: ['pending', 'clean', 'applied', 'error'].indexOf(info.status) !== -1 ? info.status : 'clean',

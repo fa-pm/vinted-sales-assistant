@@ -10,17 +10,59 @@
   var norm = common.norm;
   var isPlausibleSize = common.isPlausibleSize;
 
-  // Selectores basados en el HTML real del formulario de edición de Vinted.
-  // Se prueban en orden (id -> name -> data-testid) y se usa el primer elemento visible.
+  // Selectores basados en el HTML de Vinted para editar un anuncio y para crear
+  // uno nuevo (/items/new). Se prueban en orden (id -> name -> data-testid ->
+  // placeholder/aria-label -> campo genérico) y se usa el primer elemento visible
+  // que tenga el tipo adecuado. Si nada coincide, se busca por la etiqueta.
   var FIELD_SELECTORS = {
-    title: ['#title', 'input[name="title"]', '[data-testid="title--input"]'],
-    description: ['#description', 'textarea[name="description"]', '[data-testid="description--input"]'],
-    price: ['#price', 'input[name="price"]', '[data-testid="price-input--input"]'],
-    category: ['#category', 'input[name="category"]', '[data-testid="catalog-select-dropdown-input"]'],
-    brand: ['#brand', 'input[name="brand"]', '[data-testid="brand-select-dropdown-input"]'],
-    condition: ['#condition', 'input[name="condition"]', '[data-testid="category-condition-single-list-input"]'],
-    color: ['#color', 'input[name="color"]', '[data-testid="color-select-dropdown-input"]'],
-    material: ['#material', 'input[name="material"]', '[data-testid="category-material-multi-list-input"]']
+    title: [
+      '#title', 'input[name="title"]', '[data-testid="title--input"]',
+      'input[data-testid*="title" i]', 'input[id*="title" i]', 'input[name*="title" i]',
+      'input[aria-label*="título" i]', 'input[aria-label*="titulo" i]', 'input[aria-label*="title" i]',
+      'input[placeholder*="título" i]', 'input[placeholder*="titulo" i]', 'input[placeholder*="title" i]',
+      'input[placeholder*="qué vendes" i]', 'input[placeholder*="que vendes" i]',
+      'input[maxlength="64"]'
+    ],
+    description: [
+      '#description', 'textarea[name="description"]', '[data-testid="description--input"]',
+      'textarea[data-testid*="description" i]', 'textarea[id*="description" i]', 'textarea[name*="description" i]',
+      'textarea[aria-label*="descripción" i]', 'textarea[aria-label*="descripcion" i]', 'textarea[aria-label*="description" i]',
+      'textarea[placeholder*="descripción" i]', 'textarea[placeholder*="descripcion" i]', 'textarea[placeholder*="description" i]',
+      'textarea[placeholder*="información" i]', 'textarea[placeholder*="informacion" i]',
+      '[contenteditable="true"][data-testid*="description" i]', '[contenteditable="true"][id*="description" i]',
+      '[contenteditable="true"][aria-label*="descripción" i]', '[contenteditable="true"][aria-label*="description" i]'
+    ],
+    price: [
+      '#price', 'input[name="price"]', '[data-testid="price-input--input"]',
+      'input[data-testid*="price" i]', 'input[id*="price" i]', 'input[name*="price" i]',
+      'input[aria-label*="precio" i]', 'input[aria-label*="price" i]',
+      'input[placeholder*="precio" i]', 'input[placeholder*="€"]', 'input[inputmode="decimal"]'
+    ],
+    category: [
+      '#category', 'input[name="category"]', '[data-testid="catalog-select-dropdown-input"]',
+      '[data-testid*="catalog" i] input', 'input[id*="category" i]', 'input[name*="category" i]'
+    ],
+    brand: [
+      '#brand', 'input[name="brand"]', '[data-testid="brand-select-dropdown-input"]',
+      '[data-testid*="brand" i] input', 'input[id*="brand" i]', 'input[name*="brand" i]'
+    ],
+    condition: [
+      '#condition', 'input[name="condition"]', '[data-testid="category-condition-single-list-input"]',
+      '[data-testid*="condition" i] input', 'input[id*="condition" i]', 'input[name*="condition" i]'
+    ],
+    color: [
+      '#color', 'input[name="color"]', '[data-testid="color-select-dropdown-input"]',
+      '[data-testid*="color" i] input', 'input[id*="color" i]', 'input[name*="color" i]'
+    ],
+    material: [
+      '#material', 'input[name="material"]', '[data-testid="category-material-multi-list-input"]',
+      '[data-testid*="material" i] input', 'input[id*="material" i]', 'input[name*="material" i]'
+    ]
+  };
+  var LABEL_TEXT_RE = {
+    title: /^(t[ií]tulo|title)(\s*\(.*\))?$/i,
+    description: /^(descripci[oó]n|description)(\s*\(.*\))?$/i,
+    price: /^(precio|price)(\s*\(.*\))?$/i
   };
   var EXTRA_FIELDS = ['category', 'brand', 'condition', 'color', 'material'];
   var KNOWN_FIELD_NAMES = { title: 1, description: 1, price: 1, category: 1, brand: 1, condition: 1, color: 1, material: 1, size: 1 };
@@ -44,6 +86,37 @@
     return el.getClientRects().length > 0 || el.offsetParent !== null;
   }
 
+  function isChromeNode(el) {
+    return !!(el && el.closest && el.closest('header, nav, footer, [role="banner"], [role="navigation"]'));
+  }
+
+  function isEditableField(el) {
+    if (!el) return false;
+    return !!(el.isContentEditable || (el.getAttribute && el.getAttribute('contenteditable') === 'true'));
+  }
+
+  function fieldKind(el) {
+    if (!el || isChromeNode(el)) return '';
+    if (isEditableField(el)) return 'editable';
+    var tag = el.tagName;
+    if (tag === 'TEXTAREA') return 'textarea';
+    if (tag === 'SELECT') return 'select';
+    if (tag === 'INPUT') {
+      var type = String(el.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'text' || type === 'number' || type === 'tel' || type === '') return 'input';
+      return '';
+    }
+    return '';
+  }
+
+  function validFieldFor(key, el) {
+    var kind = fieldKind(el);
+    if (!kind) return false;
+    if (key === 'title' || key === 'description') return kind === 'input' || kind === 'textarea' || kind === 'editable';
+    if (key === 'price') return kind === 'input';
+    return kind === 'input' || kind === 'select' || kind === 'textarea';
+  }
+
   function queryVisible(selectors, scope, filter) {
     scope = scope || document;
     for (var i = 0; i < selectors.length; i++) {
@@ -56,8 +129,50 @@
     return null;
   }
 
+  // Texto propio de una etiqueta, sin el control ni las notas que contiene.
+  function labelOwnText(labelEl) {
+    if (!labelEl) return '';
+    var copy = labelEl.cloneNode(true);
+    var rm = copy.querySelectorAll('input, textarea, select, svg, [class*="input-dropdown__note"], .web_ui__Input__note, [data-testid$="--note"]');
+    for (var i = 0; i < rm.length; i++) if (rm[i].parentNode) rm[i].parentNode.removeChild(rm[i]);
+    return clean(copy.textContent);
+  }
+
+  // Fallback para formularios (p. ej. artículos nuevos) donde los campos no
+  // tienen id/name/testid reconocibles pero sí una etiqueta «Título»,
+  // «Descripción» o «Precio» asociada.
+  function findByLabel(key) {
+    var re = LABEL_TEXT_RE[key];
+    if (!re) return null;
+    var labels = document.querySelectorAll('label');
+    for (var i = 0; i < labels.length; i++) {
+      var lab = labels[i];
+      if (isChromeNode(lab)) continue;
+      var txt = labelOwnText(lab);
+      if (!txt || txt.length > 40 || !re.test(txt)) continue;
+      var cand = null;
+      if (lab.htmlFor) {
+        try { cand = document.getElementById(lab.htmlFor); } catch (e) { cand = null; }
+        if (cand && isVisible(cand) && validFieldFor(key, cand)) return cand;
+      }
+      cand = lab.querySelector('input, textarea, select, [contenteditable="true"]');
+      if (cand && isVisible(cand) && validFieldFor(key, cand)) return cand;
+      var next = lab.nextElementSibling;
+      for (var n = 0; next && n < 2; n++, next = next.nextElementSibling) {
+        if (isVisible(next) && validFieldFor(key, next)) return next;
+        cand = next.querySelector ? next.querySelector('input, textarea, select, [contenteditable="true"]') : null;
+        if (cand && isVisible(cand) && validFieldFor(key, cand)) return cand;
+      }
+    }
+    return null;
+  }
+
   function getField(key) {
-    return queryVisible(FIELD_SELECTORS[key] || [], document);
+    var el = queryVisible(FIELD_SELECTORS[key] || [], document, function (node) {
+      return validFieldFor(key, node);
+    });
+    if (el) return el;
+    return findByLabel(key);
   }
 
   function valueOf(el) {
@@ -66,9 +181,17 @@
       var opt = el.options[el.selectedIndex];
       return clean(opt ? opt.textContent : el.value);
     }
+    if (isEditableField(el)) return clean(el.textContent);
     var v = el.value;
     if ((v == null || v === '') && el.getAttribute) v = el.getAttribute('value') || '';
     return clean(v);
+  }
+
+  // Valor sin normalizar (conserva saltos de línea en la descripción).
+  function rawValueOf(el) {
+    if (!el) return '';
+    if (isEditableField(el)) return String(el.textContent || '');
+    return String(el.value == null ? '' : el.value);
   }
 
   function labelFor(el) {
@@ -297,8 +420,52 @@
   /* Imágenes                                                            */
   /* ------------------------------------------------------------------ */
 
+  // Elige la URL de mayor resolución disponible en el srcset (si la hay).
+  function bestImageSrc(img) {
+    var current = img.currentSrc || img.src || '';
+    if (/^(data:|blob:)/i.test(current)) return current;
+    var srcset = (img.getAttribute && (img.getAttribute('srcset') || img.getAttribute('data-srcset'))) || '';
+    if (!srcset) return current;
+    var best = '', bestScore = -1;
+    srcset.split(',').forEach(function (part) {
+      var bits = String(part || '').trim().split(/\s+/);
+      var url = bits[0] || '';
+      if (!/^(https?:|blob:|data:image\/)/i.test(url)) return;
+      var desc = String(bits[1] || '');
+      var score = 1;
+      var m = desc.match(/^(\d+(?:\.\d+)?)(w|x)$/i);
+      if (m) score = parseFloat(m[1]) * (m[2].toLowerCase() === 'x' ? 1000 : 1);
+      if (score > bestScore) { bestScore = score; best = url; }
+    });
+    return best || current;
+  }
+
+  // Lee las fotos del anuncio visibles en la página. En /items/new las
+  // miniaturas se añaden y cargan de forma asíncrona (a veces como
+  // background-image), así que esta función se vuelve a llamar periódicamente.
   function readImages(scope) {
     scope = scope || document;
+    var out = [];
+    var seen = {};
+    var LIMIT = 20;
+    var CHROME = 'header, nav, footer, [role="banner"], [role="navigation"], [data-testid*="avatar" i], [class*="avatar" i]';
+    var JUNK = /\b(avatar|logo|icon|flag|badge|sprite|emoji)\b/;
+
+    function add(src, alt, w, h, el) {
+      if (out.length >= LIMIT) return;
+      src = String(src || '');
+      if (!src || !/^(https?:|blob:|data:image\/)/i.test(src)) return;
+      if (Math.max(w || 0, h || 0) < 48) return; // iconos y miniaturas de UI
+      if (el && el.closest && el.closest(CHROME)) return;
+      var className = el && typeof el.className === 'string' ? el.className : '';
+      var meta = norm((alt || '') + ' ' + className + ' ' + ((el && el.id) || ''));
+      if (JUNK.test(meta)) return;
+      var key = src.split('#')[0].split('?')[0];
+      if (seen[key]) return;
+      seen[key] = 1;
+      out.push({ src: src, alt: clean(alt || ''), width: w || 0, height: h || 0 });
+    }
+
     var pool = [];
     function pushAll(sel) {
       try { Array.prototype.push.apply(pool, scope.querySelectorAll(sel)); } catch (e) { /* selector no soportado */ }
@@ -307,23 +474,32 @@
     pushAll('[class*="photo" i] img, [class*="gallery" i] img, [class*="thumbnail" i] img');
     pushAll('main img, [role="main"] img, form img');
 
-    var out = [];
-    var seen = {};
-    for (var i = 0; i < pool.length && out.length < 12; i++) {
+    for (var i = 0; i < pool.length && out.length < LIMIT; i++) {
       var img = pool[i];
-      var src = img.currentSrc || img.src || '';
-      if (!src || !/^(https?:|data:image\/)/i.test(src)) continue;
+      var src = bestImageSrc(img) || (img.getAttribute && (img.getAttribute('data-src') || img.getAttribute('data-lazy-src'))) || '';
       var w = img.naturalWidth || img.width || 0;
       var h = img.naturalHeight || img.height || 0;
-      if (Math.max(w, h) < 64) continue; // iconos y miniaturas de UI
-      if (img.closest('header, nav, footer, [role="banner"], [role="navigation"], [data-testid*="avatar" i], [class*="avatar" i]')) continue;
-      var className = typeof img.className === 'string' ? img.className : '';
-      var meta = norm((img.alt || '') + ' ' + className + ' ' + (img.id || ''));
-      if (/\b(avatar|logo|icon|flag|badge|sprite|emoji)\b/.test(meta)) continue;
-      var key = src.split('#')[0].split('?')[0];
-      if (seen[key]) continue;
-      seen[key] = 1;
-      out.push({ src: src, alt: clean(img.alt || ''), width: w, height: h });
+      add(src, img.alt || '', w, h, img);
+    }
+
+    // Miniaturas pintadas como background-image (contenedores sin <img>).
+    var bgPool = [];
+    function pushBg(sel) {
+      try { Array.prototype.push.apply(bgPool, scope.querySelectorAll(sel)); } catch (e) { /* selector no soportado */ }
+    }
+    pushBg('[data-testid*="photo" i], [data-testid*="image" i], [data-testid*="upload" i], [data-testid*="gallery" i]');
+    pushBg('[class*="photo" i], [class*="gallery" i], [class*="thumbnail" i], [class*="preview" i], [style*="background-image"]');
+    var view = (scope.ownerDocument && scope.ownerDocument.defaultView) || root;
+    for (var j = 0; j < bgPool.length && out.length < LIMIT; j++) {
+      var el = bgPool[j];
+      if (el.closest && el.closest(CHROME)) continue;
+      if (String(el.className || '').indexOf('va-') === 0 || (el.id && String(el.id).indexOf('va-') === 0)) continue;
+      var bg = '';
+      try { bg = view.getComputedStyle ? view.getComputedStyle(el).backgroundImage : ''; } catch (e) { bg = ''; }
+      var m = bg && bg.match(/url\(\s*["']?([^"')]+)["']?\s*\)/i);
+      if (!m) continue;
+      var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+      add(m[1], el.getAttribute('aria-label') || el.getAttribute('alt') || '', Math.round(rect.width), Math.round(rect.height), el);
     }
     return out;
   }
@@ -370,12 +546,12 @@
     var fields = {};
     EXTRA_FIELDS.forEach(function (k) {
       var el = getField(k);
-      fields[k] = el ? clean(el.value) : '';
+      fields[k] = el ? valueOf(el) : '';
     });
 
-    var title = clean(titleEl.value);
-    var description = descEl.value || '';
-    var rawPrice = priceEl ? clean(priceEl.value) : '';
+    var title = valueOf(titleEl);
+    var description = rawValueOf(descEl);
+    var rawPrice = priceEl ? valueOf(priceEl) : '';
 
     var size = findSize(document);
     var sizeSource = size.source;
@@ -543,6 +719,7 @@
     getField: getField,
     readForm: readForm,
     isEditFormPresent: isEditFormPresent,
+    readImages: readImages,
     detectSizeInText: detectSizeInText,
     isPlausibleSize: isPlausibleSize,
     parsePrice: parsePrice,
