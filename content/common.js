@@ -62,6 +62,123 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Texto anterior de la descripción                                    */
+  /* ------------------------------------------------------------------ */
+
+  var OWN_LABELS = 'marca|talla|color|material|estado|brand|size|condition';
+  var OWN_CLOSER_RE = /^(si tienes alguna duda|¿te gusta\?|if you have any questions|like it\?)/i;
+  var LANG_SEPARATOR = '———';
+
+  // Lo que el vendedor escribió de verdad: quita lo que genera la propia extensión
+  // (bloque en inglés, viñetas de ficha, cierres y hashtags) para no reanalizar
+  // su plantilla. Conserva saltos de línea y el contenido de «Detalles».
+  function priorText(description) {
+    var raw = String(description == null ? '' : description).replace(/\r/g, '');
+    var sep = raw.indexOf(LANG_SEPARATOR);
+    if (sep !== -1) raw = raw.slice(0, sep);
+    var ownBullet = new RegExp('^[•\\-*]\\s*(?:' + OWN_LABELS + ')\\s*:', 'i');
+    var out = [];
+    raw.split('\n').forEach(function (line) {
+      var l = line.replace(/[ \t\u00a0]+/g, ' ').trim();
+      if (!l) { out.push(''); return; }
+      if (/^(?:#[^\s#]+\s*)+$/.test(l)) return;
+      if (ownBullet.test(l)) return;
+      if (OWN_CLOSER_RE.test(l)) return;
+      out.push(l.replace(/^[•\-*]\s*(?:detalles|details)\s*:\s*/i, ''));
+    });
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  var MEASURE_RE = /(\d+(?:[.,]\d+)?)\s?(cm|mm|kg|gr|g|ml|cl|l|w|gb|tb|mah|usos?|veces|meses|anos|horas|pulgadas|%)(?![a-z])/gi;
+  var FLAW_RE = /\b(defect\w*|manch\w*|rot[oa]s?|rotur\w*|aranaz\w*|rasgu\w*|desgast\w*|descosid\w*|agujer\w*|decolorad\w*|rayad\w*|golpe\w*|pelusa\w*|bolitas?|deslucid\w*|no funciona\w*)/g;
+
+  // Advertencias al comprador y referencias a fotos concretas («tercera foto»).
+  var ADVICE_RE = /(antes de comprar|pregunt\w+ antes|consult\w+ antes|mejor pregunt\w+)/g;
+  var PHOTO_RE = /\b((?:primera|segunda|tercera|cuarta|quinta|sexta|septima|octava|\d+[ªº])\s+foto)\b/g;
+
+  function compactMeasure(m) {
+    return norm(m).replace(/\s+/g, '').replace(/,/g, '.');
+  }
+
+  // Datos concretos del texto anterior (medidas, usos, defectos) que no aparecen en
+  // el texto nuevo. Devuelve una lista legible; vacía si no se pierde nada.
+  function missingFacts(prior, newText) {
+    var p = norm(prior);
+    // Los hashtags no cuentan como mención: «#mancha» no explica el defecto.
+    var target = norm(String(newText == null ? '' : newText).replace(/#[^\s#]+/g, ' '));
+    var targetCompact = target.replace(/\s+/g, '').replace(/,/g, '.');
+    var out = [];
+    var seen = {};
+    var m;
+    MEASURE_RE.lastIndex = 0;
+    while ((m = MEASURE_RE.exec(p))) {
+      var key = compactMeasure(m[0]);
+      if (seen[key]) continue;
+      seen[key] = 1;
+      if (targetCompact.indexOf(key) === -1) out.push(clean(m[0]));
+    }
+    FLAW_RE.lastIndex = 0;
+    while ((m = FLAW_RE.exec(p))) {
+      var stem = m[1].slice(0, 5);
+      if (seen['f' + stem]) continue;
+      seen['f' + stem] = 1;
+      if (target.indexOf(stem) === -1) out.push('«' + m[1] + '»');
+    }
+    [ADVICE_RE, PHOTO_RE].forEach(function (re) {
+      re.lastIndex = 0;
+      while ((m = re.exec(p))) {
+        var k = 'a' + compactMeasure(m[1]);
+        if (seen[k]) continue;
+        seen[k] = 1;
+        if (target.indexOf(norm(m[1])) === -1) out.push('«' + m[1] + '»');
+      }
+    });
+    return out;
+  }
+
+  // Frases del texto anterior con algún dato concreto (medida, defecto, advertencia,
+  // referencia a foto) que `text` no recoge: se añaden tal cual para no perderlas.
+  function keepSentences(prior, text) {
+    var out = [];
+    String(prior || '').split(/\n+/).forEach(function (line) {
+      (line.match(/[^.!?…]+(?:[.!?…]+|$)/g) || []).forEach(function (sentence) {
+        var sn = clean(sentence);
+        if (sn.length < 8) return;
+        if (missingFacts(sn, text).length) out.push(sn);
+      });
+    });
+    return out;
+  }
+
+  // Valoraciones positivas que el modelo suele añadir por su cuenta.
+  var CLAIM_ES_RE = /(buen estado|buenas condiciones|perfecto estado|perfectas condiciones|excelente estado|impecable|como nuevo|como nueva|en muy buen)/i;
+  var CLAIM_EN_RE = /(good condition|great condition|excellent condition|perfect condition|good shape|like new|pristine|in very good)/i;
+
+  // Quita del texto de la IA las valoraciones positivas que el vendedor no escribió.
+  // Si una frase mezcla datos y la valoración («No tiene etiqueta, pero parece en buen
+  // estado»), solo se elimina la parte con la valoración y se conserva el resto.
+  function stripUnsupportedClaims(text, prior, lang) {
+    var t = clean(text);
+    if (!t) return t;
+    var re = lang === 'en' ? CLAIM_EN_RE : CLAIM_ES_RE;
+    if (CLAIM_ES_RE.test(norm(prior)) || CLAIM_ES_RE.test(String(prior || ''))) return t;
+    if (!re.test(t)) return t;
+    var sentences = t.match(/[^.!?…]+(?:[.!?…]+|$)/g) || [t];
+    var out = [];
+    sentences.forEach(function (sentence) {
+      if (!re.test(sentence)) { out.push(clean(sentence)); return; }
+      var end = (sentence.match(/[.!?…]+\s*$/) || ['.'])[0].trim();
+      var clauses = sentence.replace(/[.!?…]+\s*$/, '').split(/\s*[,;]\s*/);
+      var kept = clauses.filter(function (c) { return !re.test(c); });
+      if (!kept.length) return;
+      var joined = clean(kept.join(', '));
+      joined = joined.replace(/^(?:pero|aunque|but|although|and|y)\s+/i, '');
+      out.push(joined.charAt(0).toUpperCase() + joined.slice(1) + end);
+    });
+    return clean(out.join(' '));
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Tallas                                                              */
   /* ------------------------------------------------------------------ */
 
@@ -174,6 +291,10 @@
     escapeRegExp: escapeRegExp,
     wordIn: wordIn,
     clampWords: clampWords,
+    priorText: priorText,
+    missingFacts: missingFacts,
+    keepSentences: keepSentences,
+    stripUnsupportedClaims: stripUnsupportedClaims,
     isPlausibleSize: isPlausibleSize,
     isNeutralSize: isNeutralSize,
     sizeOf: sizeOf,

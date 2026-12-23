@@ -21,7 +21,7 @@ Sin scraping, sin cookies y sin credenciales: la propuesta se calcula en tu nave
 
 1. En la página de artículo nuevo o de edición, pulsa el botón **✦**.
 2. **Pestaña «Análisis y propuesta»** (todo en una sola página: la propuesta y el botón de IA local)
-   - Selector de **tono** (Natural / Minimalista / Con llamada a la acción) e **idioma** (Español / English) y botón «Regenerar».
+   - La descripción sigue una **plantilla fija bilingüe** (ver abajo) y hay un botón «Regenerar».
    - **Título** editable (contador 64).
    - **Descripción** editable (contador 2000). Los **hashtags** aparecen como chips: pulsa uno para añadirlo o quitarlo de la descripción.
    - **Precio** editable y chips con las estrategias de precio de Vinted para cargarlas en un clic.
@@ -37,6 +37,14 @@ Otros botones:
 
 - **↻ Releer**: vuelve a leer el formulario (útil si has cambiado marca, color, talla… en Vinted) y regenera la propuesta desde cero (descarta el borrador guardado de ese anuncio).
 - **Cerrar (✕)** / **Esc**: cierra la sidebar.
+
+### Rendimiento de tu armario (pestaña «Armario»)
+
+En tu armario (`/member/<tu id>`, filtro «Activos») el botón ✦ abre una sola pestaña, **«Armario»**, con un resumen de los anuncios cargados: total, visitas (y media), favoritos, los anuncios **sin movimiento** (0 visitas y 0 favoritos) y **los que más se mueven**, con un enlace «Abrir anuncio».
+
+- Usa solo las visitas y favoritos que Vinted ya muestra en cada tarjeta. **No estima fechas.**
+- Vinted carga el armario de 20 en 20: **baja hasta el final** para que entren los demás en el resumen. La extensión no hace scroll, no abre anuncios, no hace peticiones y **no borra, edita ni republica nada**.
+- Código: [`content/closet.js`](content/closet.js); demo local: `demo/closet.html`.
 
 ### Guardar un anuncio para borrarlo y republicarlo (pestaña «Guardados»)
 
@@ -71,8 +79,10 @@ La página **«Análisis y propuesta»** incluye una sección **«Análisis con 
 Qué ocurre:
 
 - Se envían al modelo local hasta **6 fotos** del anuncio, reducidas a **768 px** en JPEG. La extensión intenta leerlas de la página (incluidas las fotos recién subidas en un artículo nuevo, que el navegador muestra como `blob:`); si el CDN no deja por CORS, el service worker las descarga de `*.vinted.net` (solo imágenes de ese CDN, sin cookies) para pasarlas al modelo.
-- El prompt obliga al modelo a describir **solo lo visible** y a dejar vacío lo que no distinga, con la misma política de «no inventar» (nada de marcas, tallas, medidas ni elogios que no se vean). Además se le envía el **título y la descripción actuales** del anuncio para que su `resumen` sea una descripción nueva que **mezcle** lo que se ve en las fotos con la información útil de lo ya escrito (sin repetir marca, color, talla ni estado, que van en su ficha, y sin hashtags). Se le pide un JSON estricto (`tipo`, `color`, `material`, `estado`, `detalles`, `palabras_clave`, `resumen`, `confianza`); si el modelo o el servidor no admiten `json_schema`, se reintenta sin modo estructurado y se extrae el JSON de la respuesta (aunque venga en un bloque markdown o con texto de razonamiento alrededor).
-- Al terminar, la **propuesta se actualiza automáticamente**: el **título** se genera desde la plantilla si el campo está vacío o, si ya hay título escrito, se conserva y se completa con el tipo/color que vea la IA (si el formulario no los trae), la marca y la talla, sin duplicar ni pasar de 64 caracteres. La **descripción** mantiene la ficha (**Marca, Color, Material, Talla y Estado**) y mete **dentro de «Detalles»** la descripción nueva que devuelve la IA (ya mezclada con lo visible y lo existente), en una sola línea; el texto antiguo no se pega aparte, solo sirve de contexto al modelo, y si los campos de texto están vacíos se genera desde la plantilla. El precio se mantiene. El botón **«Añadir resumen a la descripción»** sigue disponible para reinsertar el resumen si lo quitas a mano, y **«Quitar resultado»** elimina la IA y regenera la propuesta solo con los datos del formulario. La IA nunca escribe en el formulario de Vinted por su cuenta: sigues teniendo que pulsar «Aplicar».
+- El prompt obliga al modelo a describir **solo lo visible** y a dejar vacío lo que no distinga, con la misma política de «no inventar» (nada de marcas, tallas, medidas ni elogios que no se vean). Además se le envía el **título** y el **texto anterior de la descripción** como **fuente principal** (limpio de la plantilla, el bloque inglés y los hashtags que genera la propia extensión, y con sus saltos de línea). El prompt le exige **conservar todos sus datos concretos** (medidas, usos, modelo, accesorios, condiciones de lote o envío) y **nunca omitir ni suavizar los defectos** que mencione, y su `resumen` (hasta 420 caracteres) es una descripción nueva que **mezcla** lo que se ve en las fotos con todo lo ya escrito (sin repetir marca, color, talla ni estado, que van en su ficha, y sin hashtags). Se le pide un JSON estricto (`tipo`, `color`, `material`, `estado`, `detalles`, `palabras_clave`, `resumen`, `nombre_en`, `resumen_en`, `confianza`); si el modelo o el servidor no admiten `json_schema`, se reintenta sin modo estructurado y se extrae el JSON de la respuesta (aunque venga en un bloque markdown o con texto de razonamiento alrededor).
+- **Garantías en código, además del prompt** (`content/common.js`, `content/analyze.js`): (1) se **eliminan del texto de la IA las valoraciones positivas** que tú no escribiste («buen estado», «como nuevo»…), quitando solo esa parte de la frase; (2) las **frases tuyas con medidas, defectos, advertencias al comprador («mejor preguntar antes de comprar») o referencias a fotos («tercera foto»)** que la IA no recoja se **añaden tal cual** a «Detalles»; (3) la advertencia de preguntar antes de comprar se incluye también en inglés; (4) «polipiel»/«cuerina» se traducen como *faux leather*, nunca *leather*.
+- Como red de seguridad, la pestaña de análisis **avisa** si tu descripción actual menciona medidas, usos o defectos (p. ej. «40 cm», «2 veces», «mancha») que la propuesta no recoge, con o sin IA. Un hashtag no cuenta como mención.
+- Al terminar, la **propuesta se actualiza automáticamente**: el **título** se genera desde la plantilla si el campo está vacío o, si ya hay título escrito, se conserva y se completa con el tipo/color que vea la IA (si el formulario no los trae), la marca y la talla, sin duplicar ni pasar de 64 caracteres. La **descripción** mantiene la plantilla (**Color, Material y Estado**) y mete **dentro de «Detalles»** la descripción nueva que devuelve la IA (ya mezclada con lo visible y lo existente), en una sola línea, y su versión en inglés en el bloque inglés; el texto antiguo no se pega aparte, solo sirve de contexto al modelo, y si los campos de texto están vacíos se genera desde la plantilla. El precio se mantiene. El botón **«Añadir resumen a la descripción»** sigue disponible para reinsertar el resumen si lo quitas a mano, y **«Quitar resultado»** elimina la IA y regenera la propuesta solo con los datos del formulario. La IA nunca escribe en el formulario de Vinted por su cuenta: sigues teniendo que pulsar «Aplicar».
 - El resultado (y el modelo/servidor configurados) se guarda con el borrador de ese anuncio y se restaura al volver a él. «↻ Releer» lo descarta.
 - Si LM Studio está cerrado o no es accesible, la sección muestra el error y explica cómo arrancarlo.
 
@@ -88,7 +98,28 @@ Qué ocurre:
 La propuesta (título, descripción, hashtags y precio) es lógica local determinista en JavaScript puro (`content/analyze.js`), sin APIs externas. El análisis opcional con IA local (`content/ai.js`) solo completa huecos y añade el resumen y los detalles visibles cuando lo pides, y la propuesta se actualiza automáticamente:
 
 - **Título**: mantiene el tuyo y añade marca/talla si faltan, respetando el máximo de 64 caracteres.
-- **Descripción**: gancho («Mochila negra de Primark.»), ficha con marca, color, material, talla, estado y atributos extra detectados, y cierre según el tono. Solo usa datos reales del formulario o del texto del anuncio: no añade frases de marketing ni características inventadas. Material y color se detectan también en el texto si el campo está vacío.
+- **Descripción**: plantilla fija, repetida en español y en inglés (primero español), y los hashtags al final:
+
+  ```
+  Mochila negra de Primark.            ← descripción corta (título + marca)
+
+  • Color: Negro
+  • Material: Cuerina
+  • Estado: Nuevo sin etiquetas
+  • Detalles: …                        ← resumen de la IA local, si se ha analizado
+
+  Si tienes alguna duda o necesitas más fotos, escríbeme.
+
+  ———
+
+  Black backpack by Primark.           ← necesita la IA local (nombre_en)
+  • Color: Black   • Material: Faux leather   • Condition: New without tags   • Details: …
+  If you have any questions or need more photos, just message me.
+
+  #mochila #mochilanegra #primark …
+  ```
+
+  Las líneas sin dato se omiten. Marca y talla no van en viñetas (ya están en su campo de Vinted). La parte inglesa traduce color, material y estado con diccionarios; la frase corta y los «Details» en inglés los aporta la IA local (`nombre_en`, `resumen_en`), así que sin ese análisis esa parte queda más corta. Título y hashtags siempre en español. Solo usa datos reales del formulario o del texto del anuncio: no añade frases de marketing ni características inventadas. Material y color se detectan también en el texto si el campo está vacío.
 - **Talla**: solo se acepta un valor con forma de talla real (Única, XS–XXXL, 38, 38/40, 6-7 años, 12 meses, M (38)…). Cualquier otro valor (por ejemplo el `"on"` de un checkbox) se descarta y no aparece ni en título, ni en descripción, ni en hashtags.
 - **Hashtags**: categoría (singular/plural), combinación categoría+color tal como aparece en el título (`#mochilanegra`), marca, color, materiales, estado, talla y hasta 4 palabras clave del título/descripción, sin duplicados y filtrando palabras vacías; máximo 12.
 - **Precio**: compara el precio actual con las estrategias que Vinted ya muestra en el formulario.
@@ -140,7 +171,7 @@ En los términos consultados **no hay una autorización expresa** para usar exte
 4. **Escritura solo manual**: el botón «Aplicar» es el único que llama a `VA.apply.applyChanges` (`content/apply.js`), y solo escribe título, descripción y precio con eventos `input`/`change`. No hay clics sintéticos ni llamadas a la API. La IA nunca escribe en el formulario.
 5. **Almacenamiento**: en DevTools → Application → Local Storage de Vinted solo aparecen claves con prefijo `va:` (`va:draft:<id>`, `va:draft:new-…`, `va:ai:config`); en Session Storage, `va:new-item-key`. La lista de pestañas abiertas vive en `chrome.storage.session` y se borra al cerrar el navegador. Los borradores de más de 30 días se eliminan solos.
 6. **Prueba negativa**: cierra LM Studio o deniega el permiso de host y pulsa «Analizar fotos con IA»: debe mostrar un error claro sin hacer ninguna petición a Vinted ni a otros servidores.
-7. **Tests**: `npm test` ejecuta 56 pruebas con `node:test` sin tocar Vinted (usan datos de ejemplo y un `chrome.*` falso).
+7. **Tests**: `npm test` ejecuta 67 pruebas con `node:test` sin tocar Vinted (usan datos de ejemplo y un `chrome.*` falso).
 
 ### Cómo reducir el riesgo o tener certeza
 
@@ -175,6 +206,7 @@ vinted-sales-assistant/
 ├── demo/
 │   ├── edit-form.html       # Formulario de edición de ejemplo para probar sin abrir Vinted
 │   └── mock-chrome.js       # Solo demo: emula chrome.runtime/service worker entre pestañas y el puente con LM Studio (la extensión real no lo carga)
+├── content/closet.js        # Rendimiento del armario (visitas y favoritos de las tarjetas cargadas)
 ├── content/exports.js       # Guardado local de anuncios (datos + fotos) en IndexedDB
 ├── tests/
 │   ├── analyze.test.js      # Tests con node:test (generación, precio, parseo, idempotencia…)
@@ -209,7 +241,7 @@ Tests (`npm test`): 48 pruebas con `node:test` (lógica de propuesta, combinaci�
 - **Talla**: no siempre es un `input` con `id="size"`; hay varias heurísticas (input directo, grupos accesibles con título «Talla», etiquetas de texto y, como último recurso, búsqueda en el título/descripción marcándola como «en el texto»). Si no aparece, la sidebar lo indica.
 - El título, la descripción y los hashtags base son una plantilla editable determinista, no IA generativa; el resumen opcional de la IA local es orientativo y depende del modelo de visión que cargues en LM Studio (revísalo siempre antes de aplicarlo). El análisis de color es aproximado y depende de CORS/canvas.
 - La IA local solo se comunica con `http://localhost` / `http://127.0.0.1` (sin HTTPS ni autenticación) y con el CDN de imágenes de Vinted; si tu LM Studio usa otro puerto, cambia la URL en «Configurar LM Studio». Los modelos sin visión pueden devolver texto poco fiable o rechazar las imágenes: usa uno de tipo VLM.
-- Idiomas de generación: español e inglés.
+- Descripción en español + inglés (plantilla fija); título y hashtags en español.
 
 ## Licencia
 

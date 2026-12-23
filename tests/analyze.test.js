@@ -66,7 +66,7 @@ test('generate: propuesta completa con el ejemplo base', () => {
 
   // Gancho + detalles + cierre
   assert.match(p.description, /^Mochila negra de Primark\./);
-  assert.match(p.description, /• Marca: Primark/);
+  assert.doesNotMatch(p.description, /• Marca:/); // la marca va en el gancho y en su campo
   assert.match(p.description, /• Color: Negro/);
   assert.match(p.description, /• Material: Cuerina/); // detectado en la descripción
   assert.match(p.description, /• Estado: Nuevo sin etiquetas/);
@@ -107,27 +107,38 @@ test('generate: precio recomendado a partir de las estrategias de Vinted', () =>
 test('generate: talla y marca se añaden al título sin duplicarse', () => {
   const withSize = analyze.generate(baseSnapshot({ size: 'M' }), {});
   assert.equal(withSize.title, 'Mochila negra Primark M');
-  assert.match(withSize.description, /• Talla: M/);
+  assert.doesNotMatch(withSize.description, /• Talla:/); // la talla no va en viñetas
   assert.ok(withSize.hashtags.includes('tallam'));
 
   const brandInTitle = analyze.generate(baseSnapshot({ title: 'Mochila Primark negra', size: 'Única' }), {});
   assert.equal(brandInTitle.title, 'Mochila Primark negra');
 });
 
-test('generate: tonos y idiomas', () => {
-  const minimal = analyze.generate(baseSnapshot(), { tone: 'minimal' });
-  assert.ok(!minimal.description.includes('escríbeme'));
+test('generate: plantilla fija bilingüe (español, inglés y hashtags al final)', () => {
+  // Tono e idioma ya no cambian el resultado.
+  const a = analyze.generate(baseSnapshot(), {});
+  const b = analyze.generate(baseSnapshot(), { lang: 'en', tone: 'minimal' });
+  assert.equal(a.description, b.description);
+  assert.equal(b.lang, 'es');
 
-  const venta = analyze.generate(baseSnapshot(), { tone: 'venta' });
-  assert.match(venta.description, /¿Te gusta\?/);
+  const [es, rest] = a.description.split('\n\n———\n\n');
+  assert.ok(rest, 'falta el separador entre idiomas');
+  assert.match(es, /^Mochila negra de Primark\.\n\n• Color: Negro\n• Material: Cuerina\n• Estado: Nuevo sin etiquetas\n\nSi tienes alguna duda o necesitas más fotos, escríbeme\.$/);
+  assert.match(rest, /• Color: Black\n• Material: Faux leather\n• Condition: New without tags\n\nIf you have any questions or need more photos, just message me\./);
+  assert.ok(a.description.indexOf('escríbeme') < a.description.indexOf('just message me'), 'primero español');
+  assert.ok(a.description.endsWith(a.hashtags.map((t) => '#' + t).join(' ')));
+  // Los hashtags siguen en español y no salen palabras de la parte inglesa
+  for (const w of ['black', 'cotton', 'condition', 'message', 'photos', 'fauxleather']) assert.ok(!a.hashtags.includes(w), w);
+});
 
-  const en = analyze.generate(baseSnapshot(), { lang: 'en', tone: 'natural' });
-  assert.match(en.description, /^Mochila negra by Primark\./);
-  assert.match(en.description, /• Brand: Primark/);
-  assert.match(en.description, /• Condition: New without tags/);
-  assert.doesNotMatch(en.description, /Practical and versatile/); // nada de frases inventadas
-  assert.ok(en.hashtags.includes('newwithouttags'));
-  assert.ok(en.hashtags.includes('new'));
+test('generate: la parte inglesa usa nombre y resumen en inglés de la IA local', () => {
+  const ai = { tipo: 'mochila', resumen: 'Dos bolsillos frontales.', nombre_en: 'black backpack', resumen_en: 'Two front pockets.', detalles: [], palabras_clave: [], confianza: 'alta' };
+  const p = analyze.generate(baseSnapshot(), { ai });
+  assert.match(p.description, /• Detalles: Dos bolsillos frontales\./);
+  assert.match(p.description, /Black backpack by Primark\.\n\n• Color: Black/);
+  assert.match(p.description, /• Details: Two front pockets\./);
+  assert.ok(!p.hashtags.includes('pockets'));
+  assert.ok(!p.hashtags.includes('backpack'));
 });
 
 test('generate: sin título ni marca no rompe y crea un título razonable', () => {
@@ -191,26 +202,26 @@ test('detectSizeInText solo devuelve tallas reales (no palabras tras "talla")', 
 
 test('generate: la descripción solo usa datos reales del formulario y del anuncio', () => {
   const snap = baseSnapshot({ size: '', tone: undefined });
-  const p = analyze.generate(snap, { tone: 'minimal' });
+  const p = analyze.generate(snap, {});
 
   // Título: solo título original + marca del formulario
   assert.equal(p.title, 'Mochila negra Primark');
 
-  // Líneas del cuerpo: gancho + bullets con datos del formulario / texto original; nada más
-  const lines = p.body.split('\n').filter(Boolean);
+  // Bloque en español: gancho + bullets con datos del formulario / texto original + cierre
+  const lines = p.body.split('\n\n———\n\n')[0].split('\n').filter(Boolean);
   assert.equal(lines[0], 'Mochila negra de Primark.');
   assert.deepEqual(lines.slice(1), [
-    '• Marca: Primark',
     '• Color: Negro',
     '• Material: Cuerina', // estaba en la descripción original
-    '• Estado: Nuevo sin etiquetas'
+    '• Estado: Nuevo sin etiquetas',
+    'Si tienes alguna duda o necesitas más fotos, escríbeme.'
   ]);
 
   // No se inventan frases de marketing ni características que no estén en los datos
   for (const invented of ['Práctica', 'versátil', 'día a día', 'cómoda', 'ideal', 'perfecta para']) {
     assert.ok(!p.description.toLowerCase().includes(invented.toLowerCase()), `no debería contener «${invented}»`);
   }
-  assert.ok(!p.description.includes('Talla'), 'no hay talla en el formulario ni en el texto');
+  assert.ok(!p.description.includes('Talla') && !p.description.includes('Size'), 'no hay talla en el formulario ni en el texto');
 });
 
 test('generate: recorta título y descripción a los límites de Vinted', () => {
@@ -482,4 +493,53 @@ test('buildInsights: avisos de fotos, color, campos y precio', () => {
 
   const noImages = analyze.buildInsights(baseSnapshot({ images: [] }), p, null).map((i) => i.text).join('\n');
   assert.match(noImages, /No se han detectado fotos/);
+});
+
+test('buildInsights avisa si la propuesta pierde datos concretos del texto anterior', () => {
+  const snap = baseSnapshot({ description: 'Mochila negra, usada 2 veces. Mide 40 cm y tiene una mancha en el bolsillo.' });
+  const p = analyze.generate(snap, {});
+  const warn = analyze.buildInsights(snap, p, null, null).find((i) => i.level === 'warn' && /menciona/.test(i.text));
+  assert.ok(warn, 'debería avisar');
+  assert.match(warn.text, /40 cm/);
+  assert.match(warn.text, /2 veces/);
+  assert.match(warn.text, /mancha/);
+  // Con una descripción de la IA que los recoge, ya no avisa
+  const ai = { tipo: 'mochila', resumen: 'Usada 2 veces, mide 40 cm. Tiene una mancha en el bolsillo.', nombre_en: '', resumen_en: '', detalles: [], palabras_clave: [], confianza: 'alta' };
+  const p2 = analyze.generate(snap, { ai });
+  assert.ok(!analyze.buildInsights(snap, p2, null, ai).some((i) => /menciona/.test(i.text)));
+});
+
+test('generate: la IA no puede inventar valoraciones ni perder las advertencias del vendedor', () => {
+  const orig = 'Bolso blanco y pequeño (tamaño de fiesta) de Bershka. Se cierra con corchetes y tiene un bolsillo con cremallera en el interior. Sólo que le falta la etiqueta interior (tercera foto).\nLleva mucho tiempo guardado asi que mejor preguntar antes de comprar para enviar más fotos y revisar como esta la polipiel';
+  const snap = baseSnapshot({ title: 'Bolso blanco Bershka', description: orig, category: 'Bolsos', brand: 'Bershka', condition: '', color: 'Blanco', material: 'Polipiel', size: '' });
+  const ai = {
+    tipo: 'bolso', color: 'blanco', material: 'polipiel', estado: '', detalles: [], palabras_clave: [], confianza: 'alta',
+    resumen: 'Bolso blanco pequeño con cadena metálica. No tiene etiqueta interior, pero la polipiel parece en buen estado tras guardar tiempo.',
+    nombre_en: 'White Bershka shoulder bag',
+    resumen_en: 'Small white bag with a metal chain. No inner tag, but the leather appears in good condition after being stored for some time.'
+  };
+  const p = analyze.generate(snap, { ai });
+  // Fuera la valoración inventada, pero se conserva el resto de la frase
+  assert.doesNotMatch(p.description, /buen estado/);
+  assert.doesNotMatch(p.description, /good condition/);
+  assert.match(p.description, /No tiene etiqueta interior\./);
+  assert.match(p.description, /No inner tag\./);
+  // Se conservan tus frases con la advertencia y la referencia a la foto
+  assert.match(p.description, /\(tercera foto\)/);
+  assert.match(p.description, /mejor preguntar antes de comprar/);
+  assert.match(p.description, /Please ask before buying/);
+  // polipiel nunca se traduce como «leather» a secas
+  assert.match(p.description, /Material: Faux leather/);
+  assert.doesNotMatch(p.description, /\bthe leather\b/);
+  const withLeather = analyze.generate(snap, { ai: Object.assign({}, ai, { resumen_en: 'Small bag. The leather is clean.' }) });
+  assert.match(withLeather.description, /The faux leather is clean/);
+  // Sin avisos de datos perdidos y sin marca duplicada ni hashtags basura
+  assert.ok(!analyze.buildInsights(snap, p, null, ai).some((i) => /menciona/.test(i.text)));
+  assert.doesNotMatch(p.description, /Bershka shoulder bag by Bershka/);
+  for (const bad of ['tercera', 'falta', 'tamano', 'enviar']) assert.ok(!p.hashtags.includes(bad), bad);
+  // Aplicar la propuesta y regenerar no cambia nada
+  assert.equal(analyze.generate(Object.assign({}, snap, { description: p.description }), { ai }).description, p.description);
+  // Si el vendedor sí escribe «buen estado», se respeta
+  const own = analyze.generate(Object.assign({}, snap, { description: orig + ' Está en buen estado.' }), { ai });
+  assert.match(own.description, /buen estado/);
 });

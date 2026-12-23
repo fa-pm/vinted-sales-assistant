@@ -41,18 +41,29 @@ test('buildMessages arma texto + imágenes data-URI en formato multimodal', () =
   assert.match(en[1].content[0].text, /Look at the attached photo and return the JSON/);
 });
 
-test('buildMessages envía también la descripción existente para mezclarla con lo visible', () => {
+test('buildMessages envía el texto anterior como fuente principal, limpio de plantilla', () => {
   const msgs = ai.buildMessages(
-    { title: 'Mochila negra', brand: 'Primark', size: 'M', description: 'Se vende mochila negra usada una sola vez.\n\n#mochila #primark' },
+    {
+      title: 'Mochila negra', brand: 'Primark', size: 'M',
+      description: 'Mochila usada 2 veces.\nTiene una mancha de 3 cm en el lateral.\n\n• Color: Negro\n• Detalles: Dos bolsillos.\n\nSi tienes alguna duda o necesitas más fotos, escríbeme.\n\n———\n\n• Color: Black\n\nIf you have any questions or need more photos, just message me.\n\n#mochila #primark'
+    },
     'es', ['data:image/jpeg;base64,AAA']
   );
   const text = msgs[1].content[0].text;
-  assert.match(text, /Descripción actual: Se vende mochila negra usada una sola vez\./);
-  assert.match(text, /mezcla su información útil con lo visible/);
-  assert.match(msgs[0].content, /MEZCLE lo que se ve en las fotos con la información útil del anuncio existente/);
+  assert.match(text, /TEXTO ANTERIOR DEL VENDEDOR \(fuente PRINCIPAL/);
+  assert.match(text, /Mochila usada 2 veces\.\nTiene una mancha de 3 cm en el lateral\./); // conserva saltos de línea
+  assert.match(text, /Dos bolsillos\./); // el contenido de «Detalles» se conserva
+  // Sin la plantilla de la extensión ni hashtags ni el bloque inglés
+  assert.doesNotMatch(text, /• Color/);
+  assert.doesNotMatch(text, /escríbeme|just message me|#mochila|Black/);
+  assert.doesNotMatch(text, /Descripción actual/);
+  assert.match(msgs[0].content, /fuente PRINCIPAL/);
+  assert.match(msgs[0].content, /NUNCA se omiten ni se suavizan/);
   // Una descripción muy larga se recorta para no inflar el prompt
   const long = ai.buildMessages({ title: 'X', description: 'a'.repeat(3000) }, 'es', []);
   assert.ok(long[1].content[0].text.length < 2600);
+  // Sin texto anterior no hay sección
+  assert.doesNotMatch(ai.buildMessages({ title: 'X' }, 'es', [])[1].content[0].text, /TEXTO ANTERIOR/);
 });
 
 test('buildRequestBody pide JSON estructurado solo cuando se indica', () => {
@@ -62,7 +73,7 @@ test('buildRequestBody pide JSON estructurado solo cuando se indica', () => {
   assert.equal(structured.temperature, 0.1);
   assert.equal(structured.response_format.type, 'json_schema');
   assert.equal(structured.response_format.json_schema.strict, true);
-  assert.deepEqual(structured.response_format.json_schema.schema.required, ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'confianza']);
+  assert.deepEqual(structured.response_format.json_schema.schema.required, ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'nombre_en', 'resumen_en', 'confianza']);
 
   const plain = ai.buildRequestBody('m', {}, 'es', [], false);
   assert.equal(plain.response_format, undefined);
@@ -85,7 +96,7 @@ test('parseAiResult normaliza, recorta y no inventa campos', () => {
   assert.equal(r.detalles.length, 5);
   assert.equal(r.detalles[1], 'bolsillo');
   assert.equal(r.palabras_clave.length, 1);
-  assert.equal(r.resumen.length, 280);
+  assert.equal(r.resumen.length, 420);
   assert.equal(r.confianza, 'alta');
   assert.equal(r.extra, undefined);
 

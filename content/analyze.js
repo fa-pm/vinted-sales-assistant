@@ -32,7 +32,7 @@
   ).split(' '));
 
   var FILLER_WORDS = new Set((
-    'perfecto perfecta perfectos perfectas estado vendo vender venta nuevo nueva nuevos nuevas usar usada usado uso casi impecable inmejorable oportunidad chollo barato barata bonito bonita original autentico autentica calidad regalo ideal articulo producto cosa super extra mega solo unicamente practica practico practicos practicas versatil versatiles comodo comoda comodos comodas facil facilmente combina combinar combinable look looks dia dias'
+    'enviar tiempo lleva interior asi falta faltan tamano tercera primera segunda cuarta quinta sexta mejor preguntar comprar revisar guardado guardada solo sola foto fotos perfecto perfecta perfectos perfectas estado vendo vender venta nuevo nueva nuevos nuevas usar usada usado uso casi impecable inmejorable oportunidad chollo barato barata bonito bonita original autentico autentica calidad regalo ideal articulo producto cosa super extra mega solo unicamente practica practico practicos practicas versatil versatiles comodo comoda comodos comodas facil facilmente combina combinar combinable look looks dia dias'
   ).split(' '));
 
   // Tallas: si un valor no parece una talla real (p. ej. "on", "off", "true")
@@ -164,6 +164,21 @@
     d[2].forEach(function (f) { COLOR_FORMS[norm(f)] = d[0]; });
   });
 
+  // Nombres en inglés (para la parte inglesa de la descripción).
+  var COLOR_EN = {
+    negro: 'Black', blanco: 'White', gris: 'Grey', rojo: 'Red', azul: 'Blue', verde: 'Green', amarillo: 'Yellow',
+    naranja: 'Orange', marron: 'Brown', beige: 'Beige', rosa: 'Pink', morado: 'Purple', dorado: 'Gold',
+    plateado: 'Silver', granate: 'Burgundy', turquesa: 'Turquoise', multicolor: 'Multicolour', transparente: 'Transparent'
+  };
+  var MATERIAL_EN = {
+    cuerina: 'Faux leather', cuero: 'Leather', polipiel: 'Faux leather', piel: 'Leather', ante: 'Suede', gamuza: 'Suede', antelina: 'Faux suede',
+    poliester: 'Polyester', algodon: 'Cotton', lona: 'Canvas', denim: 'Denim', mezclilla: 'Denim', lino: 'Linen', lana: 'Wool', seda: 'Silk',
+    viscosa: 'Viscose', licra: 'Lycra', elastano: 'Elastane', poliamida: 'Polyamide', nailon: 'Nylon', terciopelo: 'Velvet', peluche: 'Plush',
+    rafia: 'Raffia', yute: 'Jute', encaje: 'Lace', tul: 'Tulle', neopreno: 'Neoprene', microfibra: 'Microfibre', acrilico: 'Acrylic',
+    modal: 'Modal', bambu: 'Bamboo', caucho: 'Rubber', goma: 'Rubber', madera: 'Wood', metal: 'Metal', plastico: 'Plastic',
+    cristal: 'Glass', vidrio: 'Glass', mimbre: 'Wicker'
+  };
+
   function canonicalColor(str) {
     var toks = tokens(str);
     for (var i = 0; i < toks.length; i++) {
@@ -209,6 +224,8 @@
     }
   };
 
+  var LANG_SEPARATOR = '———';
+
   var L = {
     es: { brand: 'Marca', color: 'Color', material: 'Material', size: 'Talla', condition: 'Estado', details: 'Detalles', of: ' de ', selling: 'Vendo ', generic: 'artículo' },
     en: { brand: 'Brand', color: 'Color', material: 'Material', size: 'Size', condition: 'Condition', details: 'Details', of: ' by ', selling: 'Selling ', generic: 'item' }
@@ -227,6 +244,8 @@
     Object.keys(CONDITION_TEXT).forEach(function (k) {
       Object.keys(CONDITION_TEXT[k]).forEach(function (x) { addAll(CONDITION_TEXT[k][x].label); });
     });
+    Object.keys(COLOR_EN).forEach(function (k) { addAll(COLOR_EN[k]); });
+    Object.keys(MATERIAL_EN).forEach(function (k) { addAll(MATERIAL_EN[k]); });
     ('marca marcas color colores material materiales talla tallas estado estados unica unico unicos unicas estandar standard detalle detalles medidas caracteristicas condicion').split(' ').forEach(function (t) { GENERIC_WORDS.add(t); });
   })();
 
@@ -315,10 +334,36 @@
       estado: clean(ai.estado).slice(0, 60),
       detalles: cleanStringList(ai.detalles, 5, 90),
       palabras_clave: cleanStringList(ai.palabras_clave, 5, 30),
-      resumen: clean(ai.resumen).slice(0, 280),
+      resumen: clean(ai.resumen).slice(0, 420),
+      nombre_en: clean(ai.nombre_en).slice(0, 60),
+      resumen_en: clean(ai.resumen_en).slice(0, 420),
       confianza: conf
     };
     if (!out.tipo && !out.color && !out.material && !out.estado && !out.detalles.length && !out.palabras_clave.length && !out.resumen) return null;
+    return out;
+  }
+
+  // Garantías sobre el texto de la IA respecto al texto anterior del vendedor:
+  //  - fuera las frases con valoraciones positivas que él no escribió;
+  //  - «polipiel» y similares se traducen como faux leather, no como leather;
+  //  - las frases suyas con medidas, defectos, advertencias o referencias a fotos
+  //    que la IA no recoja se añaden tal cual a «Detalles».
+  var FAUX_RE = /(polipiel|cuerina|piel sintetica|simil ?piel|ecopiel|piel vegana)/;
+
+  function sanitizeAi(ai, description) {
+    if (!ai) return ai;
+    var prior = common.priorText(description);
+    var out = Object.assign({}, ai);
+    out.resumen = common.stripUnsupportedClaims(ai.resumen, prior, 'es');
+    out.resumen_en = common.stripUnsupportedClaims(ai.resumen_en, prior, 'en');
+    if (FAUX_RE.test(norm(ai.resumen + ' ' + prior + ' ' + ai.material))) {
+      out.resumen_en = out.resumen_en.replace(/\b(?<!faux )(?<!synthetic )(?<!vegan )(?<!artificial )leather\b/gi, 'faux leather');
+    }
+    if (/(antes de comprar|pregunt\w+ antes|consult\w+ antes|mejor pregunt\w+)/.test(norm(prior)) && !/before (?:buying|purchasing)/i.test(out.resumen_en) && out.resumen_en) {
+      out.resumen_en = clean(out.resumen_en + ' Please ask before buying so I can send more photos and you can check the condition.');
+    }
+    var aiText = clean(out.resumen) || clean((out.detalles || []).join('; '));
+    out.keep = prior ? common.keepSentences(prior, aiText) : [];
     return out;
   }
 
@@ -458,7 +503,7 @@
     // propuesta y regenerar, el texto de la IA no genera hashtags nuevos.
     var skip = {};
     if (ai) {
-      var aiTexts = [ai.tipo, ai.color, ai.material, ai.estado, ai.resumen]
+      var aiTexts = [ai.tipo, ai.color, ai.material, ai.estado, ai.resumen, ai.nombre_en, ai.resumen_en]
         .concat(ai.detalles || []).concat(ai.palabras_clave || []);
       aiTexts.forEach(function (txt) {
         tokens(txt).forEach(function (t) { if (t.length >= 3) skip[t] = 1; });
@@ -476,21 +521,31 @@
   /* Cuerpo de la descripción                                            */
   /* ------------------------------------------------------------------ */
 
-  function buildBullets(s, ctx, lang, conditionLabel, extras, ai) {
+  // Plantilla fija de cada bloque (la repite en español y en inglés):
+  //   Descripción corta.
+  //
+  //   • Color: …   • Material: …   • Estado: …   • Detalles: …
+  //
+  //   Cierre.
+  // Marca y talla no van en viñetas: ya están en su propio campo de Vinted.
+  function translateMaterials(materials) {
+    return materials.map(function (m) { return MATERIAL_EN[norm(m)] || m; }).join(', ');
+  }
+
+  function buildBullets(ctx, lang, conditionLabel, ai) {
     var labels = L[lang];
     var bullets = [];
-    var brand = clean(s.brand);
-    if (brand && !isGenericBrand(brand)) bullets.push('• ' + labels.brand + ': ' + brand);
-    if (ctx.colorDisplay) bullets.push('• ' + labels.color + ': ' + ctx.colorDisplay);
-    if (ctx.materialDisplay) bullets.push('• ' + labels.material + ': ' + ctx.materialDisplay);
-    var size = sizeOf(s);
-    if (size) bullets.push('• ' + labels.size + ': ' + size);
+    var color = lang === 'en' ? (COLOR_EN[ctx.colorKey] || ctx.colorDisplay) : ctx.colorDisplay;
+    if (color) bullets.push('• ' + labels.color + ': ' + color);
+    var material = lang === 'en' ? translateMaterials(ctx.materials) : ctx.materialDisplay;
+    if (material) bullets.push('• ' + labels.material + ': ' + material);
     if (conditionLabel) bullets.push('• ' + labels.condition + ': ' + conditionLabel);
-    (extras || []).forEach(function (e) { bullets.push('• ' + cap(e.label) + ': ' + e.value); });
     // La descripción nueva (mezcla de lo visto en las fotos y del anuncio
     // existente que devuelve la IA) va dentro de «Detalles», en una sola línea.
     if (ai) {
-      var aiText = clean(ai.resumen) || clean((ai.detalles || []).join('; '));
+      var aiText = lang === 'en'
+        ? clean(ai.resumen_en)
+        : [clean(ai.resumen) || clean((ai.detalles || []).join('; '))].concat(ai.keep || []).filter(Boolean).join(' ');
       if (aiText) bullets.push('• ' + labels.details + ': ' + aiText);
     }
     return bullets;
@@ -509,51 +564,44 @@
     return cond;
   }
 
-  function buildBody(s, ctx, lang, tone, ai) {
+  function buildBlock(s, ctx, lang, ai) {
     var labels = L[lang];
-    // El gancho usa el título original (si existe) para poder añadir "de Marca";
-    // si el título estaba vacío, usa el título sugerido.
-    var title = clean(s.title) || clean(ctx.titleSuggestion);
     var brand = clean(s.brand);
     var brandUsable = brand && !isGenericBrand(brand);
-    var size = sizeOf(s);
-    var sizeUsable = size && !isNeutralSize(size);
-
-    // Si el título ya incluye la marca o la talla (porque se añadieron al aplicarlo),
-    // las quitamos del gancho para que "Mochila negra Primark" siga generando
-    // "Mochila negra de Primark." y la propuesta sea estable al regenerar.
-    var baseTitle = title;
-    if (baseTitle && brandUsable) baseTitle = stripWord(baseTitle, brand);
-    if (baseTitle && sizeUsable) baseTitle = stripWord(baseTitle, size);
-    if (!baseTitle) baseTitle = title;
-
     var opener = '';
-    if (baseTitle) {
-      opener = cap(baseTitle) + (brandUsable ? labels.of + brand : '') + '.';
+    if (lang === 'en') {
+      // La parte inglesa necesita el nombre en inglés que devuelve la IA local.
+      var nameEn = ai ? clean(ai.nombre_en) : '';
+      var brandInName = brandUsable && norm(nameEn).indexOf(norm(brand)) !== -1;
+      if (nameEn) opener = cap(nameEn) + (brandUsable && !brandInName ? labels.of + brand : '') + '.';
     } else {
-      opener = labels.selling + (clean(s.category).toLowerCase() || labels.generic) + '.';
+      // El gancho usa el título original (si existe) para poder añadir "de Marca";
+      // si el título estaba vacío, usa el título sugerido.
+      var title = clean(s.title) || clean(ctx.titleSuggestion);
+      var size = sizeOf(s);
+      var sizeUsable = size && !isNeutralSize(size);
+      // Si el título ya incluye la marca o la talla (porque se añadieron al aplicarlo),
+      // se quitan del gancho para que la propuesta sea estable al regenerar.
+      var baseTitle = title;
+      if (baseTitle && brandUsable) baseTitle = stripWord(baseTitle, brand);
+      if (baseTitle && sizeUsable) baseTitle = stripWord(baseTitle, size);
+      if (!baseTitle) baseTitle = title;
+      opener = baseTitle
+        ? cap(baseTitle) + (brandUsable ? labels.of + brand : '') + '.'
+        : labels.selling + (clean(s.category).toLowerCase() || labels.generic) + '.';
     }
-
-    var cond = conditionLabel(s, ctx, lang, ai);
-    var usedLabels = {};
-    [labels.brand, labels.color, labels.material, labels.size, labels.condition].forEach(function (x) { usedLabels[norm(x)] = 1; });
-    var extras = (s.extras || []).filter(function (e) {
-      return e && e.label && e.value && !usedLabels[norm(e.label)];
-    }).slice(0, 3);
 
     var blocks = [];
     if (opener) blocks.push(opener);
-    var bullets = buildBullets(s, ctx, lang, cond, extras, ai);
+    var bullets = buildBullets(ctx, lang, conditionLabel(s, ctx, lang, ai), ai);
     if (bullets.length) blocks.push(bullets.join('\n'));
-
-    // Solo se añade el cierre del tono elegido. No se inventan frases de producto
-    // ("práctica y versátil", etc.): la descripción usa únicamente los datos
-    // reales del formulario, del texto del anuncio y (si se ha analizado) de lo
-    // visible en las fotos, que se mezcla dentro de «Detalles».
-    var closer = TONES[lang][tone] ? TONES[lang][tone].closer : '';
-    if (closer) blocks.push(closer);
-
+    blocks.push(TONES[lang].natural.closer);
     return blocks.join('\n\n');
+  }
+
+  // Descripción final: bloque en español, bloque en inglés y hashtags.
+  function buildBody(s, ctx, ai) {
+    return buildBlock(s, ctx, 'es', ai) + '\n\n' + LANG_SEPARATOR + '\n\n' + buildBlock(s, ctx, 'en', ai);
   }
 
   function composeDescription(body, tags) {
@@ -641,6 +689,13 @@
       if (len < 30) out.push({ level: 'tip', text: 'La descripción es muy corta (' + len + ' caracteres). La propuesta añade marca, color, material y estado.' });
       else if (len > 900) out.push({ level: 'info', text: 'La descripción es larga (' + len + ' caracteres). Una versión concisa suele leerse mejor.' });
       if (/#[^\s#]+/.test(s.description)) out.push({ level: 'info', text: 'La descripción ya incluye hashtags. La propuesta los reorganiza y elimina repetidos.' });
+      // Datos concretos del texto anterior (medidas, usos, defectos) que la propuesta no recoge.
+      if (proposal && proposal.description) {
+        var lost = common.missingFacts(common.priorText(s.description), proposal.description);
+        if (lost.length) {
+          out.push({ level: 'warn', text: 'Tu descripción actual menciona ' + lost.slice(0, 6).join(', ') + ' y la propuesta no lo incluye. Añádelo a mano o analiza las fotos con la IA local (usa tu texto anterior).' });
+        }
+      }
     }
 
     // Campos
@@ -716,13 +771,15 @@
 
   function generate(snapshot, options) {
     options = options || {};
-    var lang = options.lang === 'en' ? 'en' : 'es';
-    var tone = TONES[lang][options.tone] ? options.tone : 'natural';
+    // La plantilla es única: bloque en español + bloque en inglés. Los hashtags y
+    // el título van siempre en español.
+    var lang = 'es';
+    var tone = 'natural';
     var raw = snapshot || { price: {}, images: [], extras: [] };
     // Resultado opcional del análisis de fotos con IA local: solo completa lo que
     // el formulario no trae (tipo/categoría, color, material, estado), añade los
     // detalles visibles, el resumen y las palabras clave como hashtags.
-    var ai = normalizeAiContext(options.ai);
+    var ai = sanitizeAi(normalizeAiContext(options.ai), raw.description);
     // Sanea la talla: cualquier valor que no parezca una talla real se descarta
     // antes de generar (no debe aparecer ni en título ni en descripción/hashtags).
     var validSize = sizeOf(raw);
@@ -732,7 +789,7 @@
     var ctx = buildContext(s, ai);
     var title = buildTitle(s, ai, { categoryFromAi: !formCategory && !!(ai && ai.tipo) });
     ctx.titleSuggestion = title;
-    var body = buildBody(s, ctx, lang, tone, ai);
+    var body = buildBody(s, ctx, ai);
     var tags = buildHashtags(s, ctx, lang, ai);
 
     var text = composeDescription(body, tags);

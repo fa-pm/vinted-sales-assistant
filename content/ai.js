@@ -30,15 +30,18 @@
     '2. Los datos del formulario son solo contexto para interpretar las fotos: no los presentes como vistos si no aparecen en las fotos.',
     '3. Si algo no se distingue o no estás seguro, déjalo vacío ("" o []) y baja la confianza. Es mejor decir menos que inventar.',
     '4. No uses lenguaje publicitario ni valoraciones ("ideal", "perfecto", "práctica y versátil", "gran oportunidad").',
-    '5. Responde en español y SOLO con un objeto JSON válido, sin markdown ni texto fuera del JSON, con exactamente estas claves:',
-    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "confianza":"alta|media|baja"}',
+    '5. Si se incluye un TEXTO ANTERIOR del vendedor, es la fuente PRINCIPAL: el resumen debe CONSERVAR todos sus datos concretos (medidas, usos, modelo, accesorios incluidos, cantidades, condiciones de lote o envío) reformulados con claridad, y las fotos solo los confirman o completan. Los defectos, desperfectos o signos de uso que mencione NUNCA se omiten ni se suavizan. No lo contradigas ni lo ignores por brevedad. Conserva sus advertencias y recomendaciones al comprador (p. ej. "mejor preguntar antes de comprar", "revisar el estado") con el mismo sentido y sus referencias a fotos ("tercera foto"). NO añadas valoraciones positivas que el vendedor no haya escrito ("buen estado", "como nuevo", "perfecto"): si dice que conviene revisar algo, no afirmes que está bien.',
+    '6. Responde en español y SOLO con un objeto JSON válido, sin markdown ni texto fuera del JSON, con exactamente estas claves:',
+    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "nombre_en":"", "resumen_en":"", "confianza":"alta|media|baja"}',
     '- tipo: qué es el artículo (p. ej. "mochila", "zapatillas", "camiseta"), si se reconoce.',
     '- color: color o colores que se ven claramente.',
     '- material: solo si se distingue a simple vista (p. ej. "lona", "cuero", "metal"); si no, "".',
     '- estado: solo si se aprecia claramente (p. ej. "parece nuevo", "con signos de uso"); si no, "".',
-    '- detalles: hasta 5 rasgos visibles (cremalleras, bolsillos, correas, estampados, marcas de uso...), en frases cortas.',
+    '- detalles: hasta 5 rasgos (visibles en las fotos o recogidos del texto anterior: cremalleras, bolsillos, estampados, defectos, marcas de uso...), en frases cortas.',
     '- palabras_clave: hasta 5 palabras o expresiones cortas útiles para buscar el artículo.',
-    '- resumen: descripción nueva, cohesionada y concisa (1 a 3 frases, máximo 280 caracteres) que MEZCLE lo que se ve en las fotos con la información útil del anuncio existente (título y descripción actual), sin repetir la marca, el color, la talla ni el estado (ya van en su propia ficha), sin hashtags, sin precio y sin lenguaje publicitario.',
+    '- resumen: descripción nueva y cohesionada (1 a 4 frases, máximo 420 caracteres) que MEZCLE lo que se ve en las fotos con TODA la información útil del TEXTO ANTERIOR y del título (sin perder ningún dato concreto ni defecto), sin repetir la marca, el color, la talla ni el estado (ya van en su propia ficha), sin hashtags, sin precio y sin lenguaje publicitario.',
+    '- nombre_en: nombre corto del artículo EN INGLÉS (2 a 6 palabras, p. ej. "Black canvas backpack"), sin marca, color ni talla si ya van aparte; si no se reconoce, "".',
+    '- resumen_en: la MISMA descripción de "resumen" traducida fielmente al inglés (máximo 420 caracteres), sin añadir información nueva ("polipiel" y "cuerina" = "faux leather", nunca "leather"); si "resumen" está vacío, "".',
     '- confianza: "alta" si las fotos son claras y se ve bien el artículo; "media" si hay dudas; "baja" si apenas se aprecia.'
   ].join('\n');
 
@@ -50,15 +53,18 @@
     '2. The form data is only context to interpret the photos: do not present it as seen unless it appears in the photos.',
     '3. If something is not distinguishable or you are unsure, leave it empty ("" or []) and lower the confidence. Better to say less than to invent.',
     '4. Do not use marketing language or praise ("ideal", "perfect", "practical and versatile", "great deal").',
-    '5. Answer in English and ONLY with a valid JSON object, no markdown and no text outside the JSON, with exactly these keys:',
-    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "confianza":"alta|media|baja"}',
+    '5. If a PREVIOUS TEXT from the seller is included, it is the MAIN source: the summary must KEEP all its concrete facts (measurements, uses, model, included accessories, quantities, bundle or shipping terms), rephrased clearly, and the photos only confirm or complete them. Any defects, damage or signs of wear it mentions must NEVER be omitted or softened. Do not contradict it or drop it for brevity. Keep its warnings and advice to the buyer (e.g. "better ask before buying", "check the condition") with the same meaning and its photo references ("third photo"). Do NOT add positive judgements the seller did not write ("good condition", "like new", "perfect"): if they say something should be checked, do not claim it is fine.',
+    '6. Answer in English and ONLY with a valid JSON object, no markdown and no text outside the JSON, with exactly these keys:',
+    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "nombre_en":"", "resumen_en":"", "confianza":"alta|media|baja"}',
     '- tipo: what the item is (e.g. "backpack", "sneakers", "t-shirt"), if recognisable.',
     '- color: colour(s) clearly visible.',
     '- material: only if distinguishable at a glance (e.g. "canvas", "leather", "metal"); otherwise "".',
     '- estado: only if clearly visible (e.g. "looks new", "signs of wear"); otherwise "".',
-    '- detalles: up to 5 visible features (zippers, pockets, straps, prints, signs of wear...), in short phrases.',
+    '- detalles: up to 5 features (visible in the photos or taken from the previous text: zippers, pockets, prints, defects, signs of wear...), in short phrases.',
     '- palabras_clave: up to 5 short words or phrases useful to search for the item.',
-    '- resumen: a new, cohesive and concise description (1 to 3 sentences, max 280 characters) that MERGES what is visible in the photos with the useful information from the existing listing (title and current description), without repeating brand, colour, size or condition (they go in their own fields), without hashtags, price or marketing language.',
+    '- resumen: a new, cohesive description (1 to 4 sentences, max 420 characters) that MERGES what is visible in the photos with ALL the useful information from the PREVIOUS TEXT and the title (losing no concrete fact or defect), without repeating brand, colour, size or condition (they go in their own fields), without hashtags, price or marketing language.',
+    '- nombre_en: short name of the item IN ENGLISH (2 to 6 words, e.g. "Black canvas backpack"), without brand, colour or size if they go in their own fields; "" if not recognisable.',
+    '- resumen_en: the SAME description as "resumen", faithfully in English (max 420 characters), adding no new information ("polipiel", "cuerina" = "faux leather", never "leather"); "" if "resumen" is empty.',
     '- confianza: "alta" if photos are clear and the item is well visible; "media" if in doubt; "baja" if barely visible.'
   ].join('\n');
 
@@ -70,30 +76,41 @@
   function listFormContext(snapshot, lang) {
     var s = snapshot || {};
     var labels = FORM_LABELS[lang === 'en' ? 'en' : 'es'];
-    var keys = ['title', 'category', 'brand', 'color', 'material', 'condition', 'size', 'description'];
+    var keys = ['title', 'category', 'brand', 'color', 'material', 'condition', 'size'];
     var out = [];
     keys.forEach(function (k) {
       var v = clean(s[k]);
       if (!v) return;
-      // La descripción existente se envía como contexto para mezclarla con lo
-      // visible; se recorta para no inflar el prompt si es muy larga.
-      if (k === 'description' && v.length > 1600) v = v.slice(0, 1597).trim() + '…';
       out.push('- ' + labels[k] + ': ' + v);
     });
     return out;
   }
 
+  // Texto anterior del vendedor (sin la plantilla ni los hashtags que genera la
+  // propia extensión), con saltos de línea y recortado para no inflar el prompt.
+  function priorTextFor(snapshot) {
+    var t = common.priorText(snapshot && snapshot.description);
+    if (t.length > 1800) t = t.slice(0, 1797).trim() + '…';
+    return t;
+  }
+
   function buildUserText(snapshot, lang, imageCount) {
     var es = lang !== 'en';
     var lines = listFormContext(snapshot, lang);
+    var prior = priorTextFor(snapshot);
     var n = Math.max(1, Number(imageCount) || 1);
     var head = es
-      ? 'Datos del anuncio (contexto; no los des por vistos si no se aprecian en las fotos). Si hay descripción actual, mezcla su información útil con lo visible para redactar el resumen:'
-      : 'Listing data (context; do not assume they are visible unless they appear in the photos). If there is a current description, merge its useful information with what is visible when writing the summary:';
+      ? 'Datos del anuncio (contexto; no los des por vistos si no se aprecian en las fotos):'
+      : 'Listing data (context; do not assume they are visible unless they appear in the photos):';
+    var priorBlock = prior
+      ? (es
+        ? '\n\nTEXTO ANTERIOR DEL VENDEDOR (fuente PRINCIPAL: conserva todos sus datos concretos y sus defectos en el resumen; las fotos solo los confirman o completan):\n\"\"\"\n' + prior + '\n\"\"\"'
+        : '\n\nPREVIOUS TEXT FROM THE SELLER (MAIN source: keep all its concrete facts and defects in the summary; the photos only confirm or complete them):\n\"\"\"\n' + prior + '\n\"\"\"')
+      : '';
     var tail = es
       ? 'Observa ' + (n === 1 ? 'la foto adjunta' : 'las ' + n + ' fotos adjuntas') + ' y devuelve el JSON.'
       : 'Look at the ' + (n === 1 ? 'attached photo' : n + ' attached photos') + ' and return the JSON.';
-    return head + '\n' + (lines.length ? lines.join('\n') : (es ? '- (sin datos)' : '- (no data)')) + '\n\n' + tail;
+    return head + '\n' + (lines.length ? lines.join('\n') : (es ? '- (sin datos)' : '- (no data)')) + priorBlock + '\n\n' + tail;
   }
 
   // Mensaje de usuario con partes multimodales (texto + imágenes data-URI).
@@ -117,9 +134,11 @@
       detalles: { type: 'array', items: { type: 'string' } },
       palabras_clave: { type: 'array', items: { type: 'string' } },
       resumen: { type: 'string' },
+      nombre_en: { type: 'string' },
+      resumen_en: { type: 'string' },
       confianza: { type: 'string', enum: ['alta', 'media', 'baja'] }
     },
-    required: ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'confianza'],
+    required: ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'nombre_en', 'resumen_en', 'confianza'],
     additionalProperties: false
   };
 
@@ -172,7 +191,9 @@
       estado: toStr(obj.estado, 60),
       detalles: toList(obj.detalles, 5, 90),
       palabras_clave: toList(obj.palabras_clave, 5, 30),
-      resumen: toStr(obj.resumen, 280),
+      resumen: toStr(obj.resumen, 420),
+      nombre_en: toStr(obj.nombre_en, 60),
+      resumen_en: toStr(obj.resumen_en, 420),
       confianza: conf
     };
   }
@@ -218,7 +239,7 @@
     // Sin JSON: si el modelo devolvió texto plano, se muestra como resumen para que el usuario decida.
     var raw = clean(String(content == null ? '' : content).replace(/```/g, ''));
     if (!raw) return null;
-    return normalizeResult({ resumen: raw.slice(0, 280) });
+    return normalizeResult({ resumen: raw.slice(0, 420) });
   }
 
   /* ------------------------------------------------------------------ */

@@ -35,7 +35,9 @@
     // Anuncios guardados (export local con datos + fotos en IndexedDB)
     savedItems: [], savedLoaded: false, savedLoading: false, savedError: '',
     exporting: false, exportProgress: '', exportError: '',
-    pendingImport: null, importedRef: null
+    pendingImport: null, importedRef: null,
+    // Armario: rendimiento de los anuncios activos cargados
+    closet: false, closetSig: '', closetReport: null
   };
   var host = null, shadow = null, els = {};
 
@@ -53,6 +55,22 @@ img { display: block; max-width: 100%; }
 
 .fab { position: fixed; right: 20px; bottom: 24px; width: 52px; height: 52px; border-radius: 50%; background: linear-gradient(135deg, #007782 0%, #00a3a3 100%); color: #fff; display: none; align-items: center; justify-content: center; pointer-events: auto; box-shadow: 0 10px 26px rgba(0,119,130,.38), 0 2px 6px rgba(0,0,0,.12); transition: transform .16s ease, box-shadow .16s ease; }
 :host(.va-has-form) .fab { display: flex; }
+.tab[data-tab="closet"] { display: none; }
+:host(.va-closet) .tab { display: none; }
+:host(.va-closet) .tab[data-tab="closet"] { display: inline-block; }
+:host(.va-closet) .foot { display: none; }
+.perf-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.perf-cell { background: #fff; border: 1px solid #e2e9ea; border-radius: 12px; padding: 9px 10px; }
+.perf-cell b { display: block; font-size: 18px; color: #14252b; }
+.perf-cell span { font-size: 11px; color: #5f7379; }
+.old-card { display: flex; gap: 10px; background: #fff; border: 1px solid #e2e9ea; border-radius: 12px; padding: 9px; margin-bottom: 9px; }
+.old-thumb { flex: 0 0 56px; width: 56px; height: 72px; border-radius: 8px; overflow: hidden; background: #eef2f3; }
+.old-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.old-body { min-width: 0; flex: 1; }
+.old-title { font-size: 13px; font-weight: 700; color: #14252b; word-break: break-word; }
+.old-meta { font-size: 11.5px; color: #5f7379; margin-top: 2px; }
+.old-link { display: inline-block; margin-top: 6px; font-size: 12px; font-weight: 600; color: #007782; text-decoration: none; }
+.old-link:hover { text-decoration: underline; }
 :host(.va-open) .fab { display: none; }
 .fab:hover { transform: translateY(-2px) scale(1.03); }
 .fab-icon { font-size: 24px; line-height: 1; }
@@ -247,11 +265,13 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     <button class="tab active" type="button" role="tab" data-tab="proposal" id="va-tab-proposal" aria-selected="true">Análisis y propuesta</button>
     <button class="tab" type="button" role="tab" data-tab="items" id="va-tab-items" aria-selected="false">Anuncios <span class="tab-count" id="va-items-count"></span></button>
     <button class="tab" type="button" role="tab" data-tab="saved" id="va-tab-saved" aria-selected="false">Guardados <span class="tab-count" id="va-saved-count"></span></button>
+    <button class="tab" type="button" role="tab" data-tab="closet" id="va-tab-closet" aria-selected="false">Armario <span class="tab-count" id="va-closet-count"></span></button>
   </nav>
   <main class="content">
     <section class="pane active" id="va-pane-proposal" role="tabpanel"></section>
     <section class="pane" id="va-pane-items" role="tabpanel"></section>
     <section class="pane" id="va-pane-saved" role="tabpanel"></section>
+    <section class="pane" id="va-pane-closet" role="tabpanel"></section>
   </main>
   <footer class="foot">
     <div class="foot-info" id="va-foot-info"></div>
@@ -755,7 +775,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   // Genera la propuesta incluyendo, si existe, el resultado del análisis de
   // fotos con IA local (completa huecos, añade detalles, resumen y hashtags).
   function buildProposal(snap) {
-    return VA.analyze.generate(snap, { lang: state.lang, tone: state.tone, ai: state.aiResult });
+    return VA.analyze.generate(snap, { ai: state.aiResult });
   }
 
   // Re-renderiza la propuesta con state.proposal actualizado. Si keepPrice es
@@ -815,7 +835,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       model: state.aiConfig.model,
       snapshot: state.snapshot,
       images: state.snapshot.images,
-      lang: state.lang
+      lang: 'es'
     }).then(function (out) {
       if (seq !== state.aiSeq || itemKey !== state.itemKey) return;
       state.aiLoading = false;
@@ -989,6 +1009,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     els.paneProposal = shadow.getElementById('va-pane-proposal');
     els.paneItems = shadow.getElementById('va-pane-items');
     els.paneSaved = shadow.getElementById('va-pane-saved');
+    els.paneCloset = shadow.getElementById('va-pane-closet');
+    els.closetCount = shadow.getElementById('va-closet-count');
     els.footInfo = shadow.getElementById('va-foot-info');
     els.reload = shadow.getElementById('va-reload');
     els.applyBtn = shadow.getElementById('va-apply');
@@ -1140,12 +1162,17 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     renderProposalPane();
     renderItemsPane();
     renderSavedPane();
+    renderClosetPane();
     setTab(state.tab, true);
     updateFooter();
   }
 
   function renderSub() {
     if (!els.sub) return;
+    if (state.closet && !state.hasForm) {
+      els.sub.textContent = 'Armario · rendimiento de tus anuncios';
+      return;
+    }
     if (!state.snapshot) {
       if (state.hasForm && common.isNewItemUrl(location.href)) els.sub.textContent = 'Artículo nuevo · importa un guardado o sube fotos';
       else els.sub.textContent = state.hasForm ? 'Leyendo formulario…' : 'Abre la edición o publica un artículo nuevo';
@@ -1157,7 +1184,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   }
 
   function setTab(tab, silent) {
-    state.tab = tab === 'items' ? 'items' : (tab === 'saved' ? 'saved' : 'proposal');
+    state.tab = tab === 'items' ? 'items' : (tab === 'saved' ? 'saved' : (tab === 'closet' ? 'closet' : 'proposal'));
     if (!shadow) return;
     for (var i = 0; i < els.tabs.length; i++) {
       var on = els.tabs[i].getAttribute('data-tab') === state.tab;
@@ -1167,6 +1194,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     els.paneProposal.classList.toggle('active', state.tab === 'proposal');
     els.paneItems.classList.toggle('active', state.tab === 'items');
     els.paneSaved.classList.toggle('active', state.tab === 'saved');
+    els.paneCloset.classList.toggle('active', state.tab === 'closet');
     if (!silent && els.content) els.content.scrollTop = 0;
     if (state.tab === 'items' && !silent) syncOpenList();
     if (state.tab === 'saved' && !silent) { loadSavedItems(); renderSavedPane(); }
@@ -1872,14 +1900,6 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       return;
     }
 
-    var tones = VA.analyze.TONES[state.lang] || VA.analyze.TONES.es;
-    var toneOpts = ['natural', 'minimal', 'venta'].map(function (k) {
-      return '<option value="' + k + '"' + (state.tone === k ? ' selected' : '') + '>' + esc(tones[k].label) + '</option>';
-    }).join('');
-    var langOpts = [['es', 'Español'], ['en', 'English']].map(function (l) {
-      return '<option value="' + l[0] + '"' + (state.lang === l[0] ? ' selected' : '') + '>' + l[1] + '</option>';
-    }).join('');
-
     var tagChips = p.hashtags.map(function (t) {
       return '<button class="chip" type="button" data-tag="' + esc(t) + '" aria-pressed="false">#' + esc(t) + '</button>';
     }).join('');
@@ -1893,8 +1913,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
     pane.innerHTML =
       '<div class="controls">' +
-        '<label class="ctl"><span>Tono</span><select id="va-tone">' + toneOpts + '</select></label>' +
-        '<label class="ctl"><span>Idioma</span><select id="va-lang">' + langOpts + '</select></label>' +
+        '<span class="hint" style="margin:0">Plantilla fija: español + inglés</span>' +
         '<button class="link-btn" type="button" data-action="regen" title="Volver a generar la propuesta a partir de los datos del formulario">↺ Regenerar</button>' +
       '</div>' +
 
@@ -2277,11 +2296,85 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     resetAiRun();
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Armario: rendimiento de los anuncios cargados (visitas y favoritos) */
+  /* ------------------------------------------------------------------ */
+
+  function syncHostClasses() {
+    if (!host) return;
+    host.classList.toggle('va-has-form', !!(state.hasForm || state.closet));
+    host.classList.toggle('va-closet', !!(state.closet && !state.hasForm));
+  }
+
+  function perfCardHtml(c) {
+    var meta = [];
+    if (c.price) meta.push(c.price);
+    meta.push(c.views + (c.views === 1 ? ' visita' : ' visitas'));
+    meta.push(c.likes + (c.likes === 1 ? ' favorito' : ' favoritos'));
+    return '<div class="old-card"><div class="old-thumb">' + (c.thumb ? '<img src="' + esc(c.thumb) + '" alt="" referrerpolicy="no-referrer" loading="lazy">' : '') + '</div>' +
+      '<div class="old-body"><div class="old-title">' + esc(c.title) + '</div>' +
+      '<div class="old-meta">' + esc(meta.join(' · ')) + '</div>' +
+      '<a class="old-link" href="' + esc(c.href) + '">Abrir anuncio →</a></div></div>';
+  }
+
+  function renderClosetPane() {
+    var pane = els.paneCloset;
+    if (!pane) return;
+    var rep = state.closetReport;
+    if (els.closetCount) els.closetCount.textContent = rep && rep.still.length ? String(rep.still.length) : '';
+    if (!state.closet) { pane.innerHTML = ''; return; }
+    if (!rep || !rep.total) {
+      pane.innerHTML = '<div class="empty">No se ven anuncios activos en esta página. Abre la pestaña «Activos» de tu armario.</div>';
+      return;
+    }
+    var html = '<div class="perf-grid">' +
+      '<div class="perf-cell"><b>' + rep.total + '</b><span>anuncios cargados</span></div>' +
+      '<div class="perf-cell"><b>' + rep.views + '</b><span>visitas (media ' + esc(String(rep.avgViews).replace('.', ',')) + ')</span></div>' +
+      '<div class="perf-cell"><b>' + rep.likes + '</b><span>favoritos</span></div></div>';
+    html += '<div class="items-head"><h3>Sin movimiento (' + rep.still.length + ')</h3><span class="hint">0 visitas y 0 favoritos</span></div>';
+    html += rep.still.length ? rep.still.map(perfCardHtml).join('') : '<div class="empty">Todos los anuncios cargados tienen alguna visita o favorito.</div>';
+    html += '<div class="items-head" style="margin-top:14px"><h3>Los que más se mueven</h3></div>';
+    html += rep.top.length ? rep.top.map(perfCardHtml).join('') : '<div class="empty">Todavía no hay visitas ni favoritos en los anuncios cargados.</div>';
+    html += '<p class="hint">Vinted carga el armario de 20 en 20: <b>baja hasta el final de la página</b> para que se incluyan los demás en el resumen. Las visitas y favoritos son los que Vinted ya muestra en cada tarjeta.</p>' +
+      '<p class="privacy" style="margin-top:12px">Solo se lee la página que tienes abierta: la extensión no abre anuncios, no hace scroll ni peticiones a Vinted, y no borra, edita ni republica nada.</p>';
+    pane.innerHTML = html;
+  }
+
+  // Se llama desde el bucle del content script: solo vuelve a pintar si ha
+  // cambiado lo cargado o sus cifras (carga infinita al bajar).
+  function refreshCloset() {
+    if (!state.closet || !state.mounted) return;
+    var rep = VA.closet.buildReport(VA.closet.readCards(document));
+    var sig = rep.total + '|' + rep.views + '|' + rep.likes + '|' + rep.still.length;
+    if (sig === state.closetSig) return;
+    state.closetSig = sig;
+    state.closetReport = rep;
+    renderClosetPane();
+  }
+
+  function setClosetMode(on) {
+    on = !!on;
+    if (on === state.closet) { if (on) refreshCloset(); return; }
+    state.closet = on;
+    if (on) {
+      state.closetSig = '';
+      state.closetReport = null;
+      if (!state.hasForm) state.tab = 'closet';
+    } else {
+      state.closetReport = null;
+      if (state.tab === 'closet') state.tab = 'proposal';
+    }
+    syncHostClasses();
+    if (!state.mounted) return;
+    if (on) refreshCloset();
+    renderAll();
+  }
+
   function setHasForm(has) {
     has = !!has;
     var was = state.hasForm;
     state.hasForm = has;
-    if (host) host.classList.toggle('va-has-form', has);
+    syncHostClasses();
     if (has) {
       if (!state.snapshot) loadFromForm();
       if (state.open) { renderAll(); loadSavedItems(); }
@@ -2333,6 +2426,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     ensureMounted: ensureMounted,
     setHasForm: setHasForm,
     setFormAvailable: setFormAvailable,
+    setClosetMode: setClosetMode,
+    refreshCloset: refreshCloset,
     onUrlChange: onUrlChange,
     refreshDynamicMedia: refreshDynamicMedia
   };

@@ -37,6 +37,13 @@
     // Las fotos pueden añadirse o terminar de cargar más tarde (artículo nuevo).
     if (formAvailable && typeof VA.sidebar.refreshDynamicMedia === 'function') VA.sidebar.refreshDynamicMedia();
 
+    // Armario propio: resumen de rendimiento (solo lee las tarjetas ya cargadas).
+    if (VA.closet && typeof VA.sidebar.setClosetMode === 'function') {
+      var inCloset = !formAvailable && VA.closet.isClosetPage(document);
+      VA.sidebar.setClosetMode(inCloset);
+      if (inCloset) VA.sidebar.refreshCloset();
+    }
+
     if (location.href !== lastHref) {
       lastHref = location.href;
       VA.sidebar.onUrlChange();
