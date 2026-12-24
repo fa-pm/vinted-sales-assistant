@@ -136,3 +136,12 @@ test('analyze rechaza configuración no local, sin modelo, sin fotos o sin exten
   await assert.rejects(() => ai.analyze({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'm', images: [] }), /fotos/i);
   await assert.rejects(() => ai.analyze({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /extensión/);
 });
+
+test('el prompt prohíbe hablar del vendedor en tercera persona (es y en)', () => {
+  const es = ai.buildMessages({ title: 'X' }, 'es', [])[0].content;
+  const en = ai.buildMessages({ title: 'X' }, 'en', [])[0].content;
+  assert.match(es, /primera persona/);
+  assert.match(es, /NUNCA hables del vendedor en tercera persona/);
+  assert.match(en, /first person/);
+  assert.match(en, /NEVER refer to the seller in the third person/);
+});

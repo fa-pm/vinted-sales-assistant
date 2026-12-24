@@ -43,3 +43,17 @@ test('stripUnsupportedClaims quita solo la parte con la valoración inventada', 
   // Si el vendedor lo dijo, se respeta
   assert.equal(common.stripUnsupportedClaims('En buen estado.', 'Está en buen estado', 'es'), 'En buen estado.');
 });
+
+test('stripThirdPerson quita las atribuciones al vendedor y afirma el dato', () => {
+  assert.equal(
+    common.stripThirdPerson('Falda multicolor con cintura elástica. El vendedor estima que la talla es M y afirma que no tiene uso.', 'es'),
+    'Falda multicolor con cintura elástica. La talla es M y no tiene uso.'
+  );
+  assert.equal(common.stripThirdPerson('Según el vendedor, nunca se ha usado.', 'es'), 'Nunca se ha usado.');
+  assert.equal(common.stripThirdPerson('Cuenta con bolsillos.', 'es'), 'Cuenta con bolsillos.');
+  assert.equal(
+    common.stripThirdPerson('Multicolor skirt. The seller states that it has never been worn and claims that size is M.', 'en'),
+    'Multicolor skirt. It has never been worn and size is M.'
+  );
+  assert.equal(common.stripThirdPerson('', 'es'), '');
+});

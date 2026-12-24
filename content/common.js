@@ -154,6 +154,28 @@
   var CLAIM_ES_RE = /(buen estado|buenas condiciones|perfecto estado|perfectas condiciones|excelente estado|impecable|como nuevo|como nueva|en muy buen)/i;
   var CLAIM_EN_RE = /(good condition|great condition|excellent condition|perfect condition|good shape|like new|pristine|in very good)/i;
 
+  // Frases en tercera persona sobre quien vende («El vendedor estima que la talla es
+  // M y afirma que no tiene uso»): se quita la atribución y se afirma el dato.
+  var VERBS_ES = '(?:estima|afirma|indica|asegura|dice|menciona|comenta|se\u00f1ala|declara|explica|cuenta|apunta|advierte)';
+  var VERBS_EN = '(?:estimates|states|says|claims|mentions|indicates|notes|explains|reports|asserts|believes)';
+  var SUBJ_ES = '(?:el|la)\\s+(?:vendedor(?:a)?|propietari[oa]|due\u00f1[oa])';
+  var SUBJ_EN = '(?:the)\\s+(?:seller|owner)';
+  function stripThirdPerson(text, lang) {
+    var t = clean(text);
+    if (!t) return t;
+    var en = lang === 'en';
+    var subj = en ? SUBJ_EN : SUBJ_ES, verb = en ? VERBS_EN : VERBS_ES, that = en ? 'that' : 'que';
+    var conj = en ? 'and' : 'y';
+    // «El vendedor estima que …» / «Según el vendedor, …»
+    t = t.replace(new RegExp('(^|[.!?]\\s+)' + subj + '\\s+' + verb + '\\s+' + that + '\\s+', 'gi'), '$1');
+    t = t.replace(new RegExp('(^|[.!?]\\s+)' + (en ? 'according to the (?:seller|owner)' : 'seg\u00fan (?:el|la) (?:vendedor(?:a)?|propietari[oa]|due\u00f1[oa])') + ',?\\s+', 'gi'), '$1');
+    // «… y afirma que …» (segundo verbo atribuido)
+    t = t.replace(new RegExp('\\s+' + conj + '\\s+' + verb + '\\s+' + that + '\\s+', 'gi'), ' ' + conj + ' ');
+    // Restos sueltos con el sujeto en mitad de la frase
+    t = t.replace(new RegExp(subj + '\\s+' + verb + '\\s+' + that + '\\s+', 'gi'), '');
+    return t.replace(/(^|[.!?]\s+)([a-z\u00e0-\u00ff])/g, function (m, a, b) { return a + b.toUpperCase(); });
+  }
+
   // Quita del texto de la IA las valoraciones positivas que el vendedor no escribió.
   // Si una frase mezcla datos y la valoración («No tiene etiqueta, pero parece en buen
   // estado»), solo se elimina la parte con la valoración y se conserva el resto.
@@ -295,6 +317,7 @@
     missingFacts: missingFacts,
     keepSentences: keepSentences,
     stripUnsupportedClaims: stripUnsupportedClaims,
+    stripThirdPerson: stripThirdPerson,
     isPlausibleSize: isPlausibleSize,
     isNeutralSize: isNeutralSize,
     sizeOf: sizeOf,

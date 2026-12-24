@@ -35,9 +35,10 @@
     // Anuncios guardados (export local con datos + fotos en IndexedDB)
     savedItems: [], savedLoaded: false, savedLoading: false, savedError: '',
     exporting: false, exportProgress: '', exportError: '',
-    pendingImport: null, importedRef: null,
+    pendingImport: null, importedRef: null, selectsTimer: null,
     // Armario: rendimiento de los anuncios activos cargados
-    closet: false, closetSig: '', closetReport: null
+    closet: false, closetSig: '', closetReport: null,
+    itemPage: false, panelWidth: 0, docked: true, dockPrev: null
   };
   var host = null, shadow = null, els = {};
 
@@ -59,6 +60,9 @@ img { display: block; max-width: 100%; }
 :host(.va-closet) .tab { display: none; }
 :host(.va-closet) .tab[data-tab="closet"] { display: inline-block; }
 :host(.va-closet) .foot { display: none; }
+:host(.va-itempage) .tab { display: none; }
+:host(.va-itempage) .tab[data-tab="saved"] { display: inline-block; }
+:host(.va-itempage) .foot { display: none; }
 .perf-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .perf-cell { background: #fff; border: 1px solid #e2e9ea; border-radius: 12px; padding: 9px 10px; }
 .perf-cell b { display: block; font-size: 18px; color: #14252b; }
@@ -77,7 +81,13 @@ img { display: block; max-width: 100%; }
 .fab-badge { position: absolute; top: -5px; right: -5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: #14252b; color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; text-align: center; border: 2px solid #fff; box-sizing: content-box; }
 .fab-badge[hidden] { display: none; }
 
-.panel { position: fixed; top: 0; right: 0; bottom: 0; width: 404px; max-width: 100vw; background: #fff; color: #14252b; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 13px; line-height: 1.45; text-align: left; display: flex; flex-direction: column; pointer-events: auto; box-shadow: -14px 0 44px rgba(8,28,33,.20); transform: translateX(106%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+.panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--va-w, 404px); max-width: 100vw; background: #fff; color: #14252b; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; font-size: 13px; line-height: 1.45; text-align: left; display: flex; flex-direction: column; pointer-events: auto; box-shadow: -14px 0 44px rgba(8,28,33,.20); transform: translateX(106%); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+.head-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+#va-dock[aria-pressed="false"] { opacity: .55; }
+.resizer { position: absolute; top: 0; bottom: 0; left: -5px; width: 12px; cursor: ew-resize; z-index: 5; touch-action: none; display: flex; align-items: center; justify-content: center; }
+.resizer::after { content: ""; width: 4px; height: 44px; border-radius: 4px; background: rgba(255,255,255,.0); border: 1px solid transparent; transition: background .15s ease, border-color .15s ease; }
+.resizer:hover::after, .resizer:focus-visible::after, :host(.va-resizing) .resizer::after { background: #00a3a3; border-color: #007782; }
+:host(.va-resizing) .panel { transition: none !important; user-select: none; }
 :host(.va-open) .panel { transform: translateX(0); visibility: visible; transition: transform .22s ease; }
 
 .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 16px; background: linear-gradient(135deg, #007782 0%, #009a9a 100%); color: #fff; flex: 0 0 auto; }
@@ -251,6 +261,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   var HTML = `
 <button class="fab" id="va-fab" type="button" title="Abrir Asistente Vinted" aria-label="Abrir Asistente Vinted"><span class="fab-icon">✦</span><span class="fab-badge" id="va-fab-badge" hidden></span></button>
 <aside class="panel" id="va-panel" aria-label="Asistente Vinted">
+  <div class="resizer" id="va-resizer" role="separator" aria-orientation="vertical" tabindex="0" title="Arrastra para cambiar el ancho · doble clic: tamaño original · también con ← →" aria-label="Cambiar el ancho de la barra lateral"></div>
   <header class="head">
     <div class="brand">
       <span class="brand-logo">✦</span>
@@ -259,7 +270,10 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         <div class="brand-sub" id="va-sub">Leyendo formulario…</div>
       </div>
     </div>
-    <button class="icon-btn" id="va-close" type="button" title="Cerrar" aria-label="Cerrar">✕</button>
+    <div class="head-actions">
+      <button class="icon-btn" id="va-dock" type="button" aria-pressed="true" title="Anclada: la página se hace a un lado. Pulsa para superponerla" aria-label="Anclar la barra lateral">⇥</button>
+      <button class="icon-btn" id="va-close" type="button" title="Cerrar" aria-label="Cerrar">✕</button>
+    </div>
   </header>
   <nav class="tabs" role="tablist">
     <button class="tab active" type="button" role="tab" data-tab="proposal" id="va-tab-proposal" aria-selected="true">Análisis y propuesta</button>
@@ -990,6 +1004,132 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   /* Montaje                                                             */
   /* ------------------------------------------------------------------ */
 
+  /* ------------------------------------------------------------------ */
+  /* Ancho de la barra lateral (arrastrable y recordado)                 */
+  /* ------------------------------------------------------------------ */
+
+  var PANEL_W_DEFAULT = 404;
+  var PANEL_W_MIN = 320;
+  var PANEL_W_KEY = 'vaPanelWidth';
+  var DOCK_KEY = 'vaDocked';
+
+  function clampPanelWidth(w) {
+    var max = Math.max(PANEL_W_MIN, Math.min(960, (root.innerWidth || 1200) - 24));
+    w = Math.round(Number(w));
+    if (!isFinite(w)) w = PANEL_W_DEFAULT;
+    return Math.max(PANEL_W_MIN, Math.min(max, w));
+  }
+
+  function setPanelWidth(w, persist) {
+    state.panelWidth = clampPanelWidth(w);
+    if (host) host.style.setProperty('--va-w', state.panelWidth + 'px');
+    applyDock();
+    if (persist) savePanelWidth(state.panelWidth);
+  }
+
+  // chrome.storage.local se comparte entre vinted.es, .fr, .de…; si no está
+  // disponible se usa localStorage del sitio.
+  function saveSetting(key, val) {
+    try {
+      if (root.chrome && chrome.storage && chrome.storage.local) { var o = {}; o[key] = val; chrome.storage.local.set(o); return; }
+    } catch (e) { /* sigue */ }
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) { /* sin almacenamiento */ }
+  }
+
+  function loadSettings(keys, cb) {
+    try {
+      if (root.chrome && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get(keys, function (r) { cb(r || {}); });
+        return;
+      }
+    } catch (e) { /* sigue */ }
+    var out = {};
+    keys.forEach(function (k) {
+      try { var v = localStorage.getItem(k); if (v != null) out[k] = JSON.parse(v); } catch (e) { /* noop */ }
+    });
+    cb(out);
+  }
+
+  function savePanelWidth(w) { saveSetting(PANEL_W_KEY, w); }
+
+  function loadPanelWidth() {
+    loadSettings([PANEL_W_KEY, DOCK_KEY], function (r) {
+      if (r[DOCK_KEY] === false) state.docked = false;
+      if (r[PANEL_W_KEY] != null) setPanelWidth(r[PANEL_W_KEY], false);
+      else applyDock();
+      syncDockButton();
+    });
+  }
+
+  // Modo anclado: reserva el ancho de la barra en el margen derecho de <html>, de
+  // modo que la página (cabecera incluida) se estrecha y no queda tapada. Al
+  // cerrar la barra, o al superponerla, se restaura el margen original.
+  function applyDock() {
+    var de = document.documentElement;
+    if (!de) return;
+    var on = !!(state.open && state.docked);
+    if (on) {
+      if (state.dockPrev === null) {
+        state.dockPrev = { v: de.style.getPropertyValue('margin-right'), p: de.style.getPropertyPriority('margin-right') };
+      }
+      de.style.setProperty('margin-right', (state.panelWidth || PANEL_W_DEFAULT) + 'px', 'important');
+    } else if (state.dockPrev !== null) {
+      if (state.dockPrev.v) de.style.setProperty('margin-right', state.dockPrev.v, state.dockPrev.p);
+      else de.style.removeProperty('margin-right');
+      state.dockPrev = null;
+    }
+  }
+
+  function syncDockButton() {
+    var b = shadow && shadow.getElementById('va-dock');
+    if (!b) return;
+    b.setAttribute('aria-pressed', state.docked ? 'true' : 'false');
+    b.title = state.docked ? 'Anclada: la página se hace a un lado. Pulsa para superponerla' : 'Superpuesta: tapa la página. Pulsa para anclarla';
+  }
+
+  function setupResizer() {
+    var bar = shadow.getElementById('va-resizer');
+    if (!bar) return;
+    loadPanelWidth();
+    var startX = 0, startW = 0;
+    function move(ev) { setPanelWidth(startW + (startX - ev.clientX), false); }
+    function up(ev) {
+      host.classList.remove('va-resizing');
+      try { bar.releasePointerCapture(ev.pointerId); } catch (e) { /* noop */ }
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', up);
+      bar.removeEventListener('pointercancel', up);
+      savePanelWidth(state.panelWidth || PANEL_W_DEFAULT);
+    }
+    bar.addEventListener('pointerdown', function (ev) {
+      if (ev.button != null && ev.button !== 0) return;
+      ev.preventDefault();
+      startX = ev.clientX;
+      startW = state.panelWidth || PANEL_W_DEFAULT;
+      host.classList.add('va-resizing');
+      try { bar.setPointerCapture(ev.pointerId); } catch (e) { /* noop */ }
+      bar.addEventListener('pointermove', move);
+      bar.addEventListener('pointerup', up);
+      bar.addEventListener('pointercancel', up);
+    });
+    bar.addEventListener('dblclick', function () { setPanelWidth(PANEL_W_DEFAULT, true); });
+    var dockBtn = shadow.getElementById('va-dock');
+    if (dockBtn) dockBtn.addEventListener('click', function () {
+      state.docked = !state.docked;
+      saveSetting(DOCK_KEY, state.docked);
+      applyDock();
+      syncDockButton();
+    });
+    bar.addEventListener('keydown', function (ev) {
+      var d = ev.key === 'ArrowLeft' ? 24 : (ev.key === 'ArrowRight' ? -24 : 0);
+      if (ev.key === 'Home') { setPanelWidth(PANEL_W_DEFAULT, true); ev.preventDefault(); return; }
+      if (!d) return;
+      ev.preventDefault();
+      setPanelWidth((state.panelWidth || PANEL_W_DEFAULT) + d, true);
+    });
+    root.addEventListener('resize', function () { if (state.panelWidth) setPanelWidth(state.panelWidth, false); });
+  }
+
   function mount() {
     if (state.mounted) return;
     host = document.createElement('div');
@@ -1017,6 +1157,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     els.toast = shadow.getElementById('va-toast');
     els.content = shadow.querySelector('.content');
 
+    setupResizer();
     els.fab.addEventListener('click', openPanel);
     els.close.addEventListener('click', closePanel);
     els.reload.addEventListener('click', function () {
@@ -1171,6 +1312,10 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (!els.sub) return;
     if (state.closet && !state.hasForm) {
       els.sub.textContent = 'Armario · rendimiento de tus anuncios';
+      return;
+    }
+    if (state.itemPage && !state.hasForm) {
+      els.sub.textContent = 'Tu anuncio · cópialo para republicarlo';
       return;
     }
     if (!state.snapshot) {
@@ -1493,8 +1638,9 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   }
 
   // Escribe en el formulario actual los datos de la importación pendiente
-  // (título, descripción y precio). Los desplegables (categoría, marca, talla,
-  // estado, color, material) no se tocan: se muestran como referencia.
+  // (título, descripción y precio). La marca y el estado se seleccionan aparte
+  // (startSelectsWatcher) cuando aparecen; el resto de desplegables se muestran
+  // como referencia.
   function applyPendingImport() {
     var imp = state.pendingImport;
     if (!imp || imp.fieldsApplied || !state.snapshot) return false;
@@ -1533,9 +1679,68 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         showToast('Vinted no ha aceptado: ' + failed.join(', ') + '. Revisa esos campos a mano.', 'warn', 6500);
         return;
       }
-      showToast('Datos del anuncio guardado escritos ✓ Revisa y completa los desplegables en Vinted.', 'ok', 5600);
+      showToast('Datos del anuncio guardado escritos ✓ La marca y el estado se rellenan al elegir la categoría; el resto de desplegables, tú.', 'ok', 5600);
     }, 320);
     return true;
+  }
+
+  // Marca y estado son desplegables que Vinted solo muestra tras elegir la
+  // categoría. Cada segundo comprueba si ya están en la página y, si es así y no
+  // estás usando otro desplegable ni escribiendo, los selecciona con los mismos
+  // clics que harías tú (un solo intento más un reintento, máximo 5 minutos).
+  function startSelectsWatcher() {
+    var ref = state.importedRef;
+    if (state.selectsTimer) { clearInterval(state.selectsTimer); state.selectsTimer = null; }
+    if (!ref || !VA.apply || typeof VA.apply.selectBrand !== 'function') return;
+    var d = ref.data || {};
+    var tries = {};
+    var results = {};
+    if (String(d.brand || '').trim()) tries.brand = 0;
+    if (String(d.condition || '').trim()) tries.condition = 0;
+    if (!Object.keys(tries).length) return;
+    var until = Date.now() + 5 * 60 * 1000;
+    var busy = false;
+    var LABEL = { brand: 'la marca', condition: 'el estado' };
+
+    function stop() { clearInterval(state.selectsTimer); state.selectsTimer = null; }
+    function summary() {
+      var bad = Object.keys(results).filter(function (k) { return results[k] !== 'applied' && results[k] !== 'skipped'; });
+      var good = Object.keys(results).filter(function (k) { return results[k] === 'applied'; });
+      if (bad.length) {
+        showToast('No he podido seleccionar ' + bad.map(function (k) { return LABEL[k] + ' «' + d[k] + '»'; }).join(' ni ') + ': elígelo a mano.', 'warn', 6500);
+      } else if (good.length) {
+        showToast('Seleccionado: ' + good.map(function (k) { return k === 'brand' ? 'marca' : 'estado'; }).join(' y ') + ' ✓', 'ok', 4200);
+      }
+    }
+    function otherDropdownOpen() {
+      return !!document.querySelector('[data-testid="input-dropdown-save-button"], [data-testid$="dropdown-close-button"], #catalog-search-input');
+    }
+    function userTyping() {
+      var a = document.activeElement;
+      return !!(a && (a.isContentEditable || /^(INPUT|TEXTAREA)$/.test(a.tagName)));
+    }
+
+    state.selectsTimer = setInterval(function () {
+      if (state.importedRef !== ref || !state.hasForm || Date.now() > until) {
+        stop();
+        if (state.importedRef === ref) summary();
+        return;
+      }
+      if (busy) return;
+      var pending = Object.keys(tries).filter(function (k) { return !results[k]; });
+      if (!pending.length) { stop(); summary(); return; }
+      var key = pending[0];
+      if (!VA.extract.getField(key)) return;            // la categoría aún no está elegida
+      if (otherDropdownOpen() || userTyping()) return;
+      busy = true;
+      var fn = key === 'brand' ? VA.apply.selectBrand : VA.apply.selectCondition;
+      var next = function (r) {
+        busy = false;
+        if (r === 'applied' || r === 'skipped') results[key] = r;
+        else if (++tries[key] >= 2) results[key] = r;
+      };
+      fn(d[key]).then(next, function () { next('failed'); });
+    }, 1000);
   }
 
   function importSavedItem(id) {
@@ -1561,6 +1766,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var photos = Array.isArray(rec.photos) ? rec.photos : [];
     state.pendingImport = { id: rec.id, data: rec.data || {}, photos: photos, photosAttached: false, fieldsApplied: false };
     state.importedRef = { id: rec.id, data: rec.data || {}, at: Date.now() };
+    startSelectsWatcher();
     var photoRes = { ok: false, count: 0 };
     if (photos.length) {
       photoRes = attachPhotosToForm(photos);
@@ -1580,14 +1786,27 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
   function exportCurrentItem() {
     if (state.exporting) return;
-    if (!state.snapshot) { showToast('Abre la edición de un anuncio para poder guardarlo.', 'warn'); return; }
+    var fromPage = !!(state.itemPage && !state.hasForm);
+    if (!fromPage && !state.snapshot) { showToast('Abre la edición de un anuncio para poder guardarlo.', 'warn'); return; }
     if (!VA.exports || typeof VA.exports.saveRecord !== 'function') {
       showToast('El almacén local de la extensión no está disponible.', 'warn');
       return;
     }
-    var snap = VA.extract.readForm() || state.snapshot;
+    var snap = null;
     var images = [];
-    try { images = VA.extract.readImages(document).slice(0, VA.exports.MAX_EXPORT_PHOTOS || 20); } catch (e) { images = []; }
+    var pageId = '';
+    if (fromPage) {
+      var pg = null;
+      try { pg = VA.itempage.readItemPage(document); } catch (e) { pg = null; }
+      if (!pg) { showToast('No he podido leer los datos de este anuncio en la página.', 'warn', 5200); return; }
+      snap = pg.snapshot;
+      images = pg.images.slice(0, VA.exports.MAX_EXPORT_PHOTOS || 20);
+      var idm = String(location.pathname).match(/items\/(\d+)/);
+      pageId = idm ? 'item-' + idm[1] : '';
+    } else {
+      snap = VA.extract.readForm() || state.snapshot;
+      try { images = VA.extract.readImages(document).slice(0, VA.exports.MAX_EXPORT_PHOTOS || 20); } catch (e) { images = []; }
+    }
     state.exporting = true;
     state.exportError = '';
     state.exportProgress = images.length ? 'Preparando fotos…' : 'Guardando datos…';
@@ -1644,7 +1863,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         id: 'exp-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 8),
         createdAt: now,
         updatedAt: now,
-        sourceItemId: /^item-/.test(state.itemKey) ? state.itemKey : '',
+        sourceItemId: pageId || (/^item-/.test(state.itemKey) ? state.itemKey : ''),
         sourceUrl: location.href,
         data: VA.exports.buildDataFromSnapshot(snap),
         photos: photos,
@@ -1744,7 +1963,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var fields = savedFieldsHtml(ref.data);
     if (!fields) return '';
     return '<div class="saved-ref"><b>Datos del anuncio importado (rellénalos en Vinted)</b>' +
-      '<span class="hint" style="margin:0">La extensión escribe título, descripción y precio; categoría, marca, talla, estado, color, material y extras hay que seleccionarlos en los desplegables de Vinted:</span>' +
+      '<span class="hint" style="margin:0">La extensión escribe título, descripción y precio, y selecciona marca y estado en cuanto eliges la categoría; categoría, talla, color, material y extras los eliges tú en Vinted:</span>' +
       '<div class="saved-fields">' + fields + '</div></div>';
   }
 
@@ -1783,8 +2002,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       '<h3>Copiar este anuncio para republicarlo</h3>' +
       '<p class="hint" style="margin-top:0"><b>Uso responsable:</b> los Términos de Vinted prohíben eliminar y volver a publicar el mismo artículo varias veces o varios artículos en bloque. Úsalo con un anuncio concreto y de forma puntual. Guarda en este navegador el título, la descripción, el precio, los datos del formulario y las fotos del anuncio abierto. Después puedes borrarlo en Vinted y volver a publicarlo más tarde sin descargar y subir las fotos a mano.</p>' +
       '<div class="saved-actions">' +
-        '<button class="btn-export" type="button" data-saved-export' + (!state.snapshot || state.exporting ? ' disabled' : '') + '>' + esc(btnTxt) + '</button>' +
-        (!state.snapshot ? '<span class="hint" style="margin:0">Abre la edición de un anuncio (o espera a que aparezca el formulario) para poder guardarlo.</span>' : '') +
+        '<button class="btn-export" type="button" data-saved-export' + ((!state.snapshot && !(state.itemPage && !state.hasForm)) || state.exporting ? ' disabled' : '') + '>' + esc(state.itemPage && !state.hasForm && !state.exporting ? 'Copiar anuncio (datos + fotos)' : btnTxt) + '</button>' +
+        (!state.snapshot && !(state.itemPage && !state.hasForm) ? '<span class="hint" style="margin:0">Abre la edición de un anuncio (o espera a que aparezca el formulario) para poder guardarlo.</span>' : '') +
       '</div>' +
       (state.exportError ? '<p class="hint" style="color:#b42318">' + esc(state.exportError) + '</p>' : '') +
       renderImportedRef() +
@@ -2254,6 +2473,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (!state.mounted) mount();
     state.open = true;
     if (host) host.classList.add('va-open');
+    applyDock();
     bindRuntimeMessages();
     loadSavedItems();
     if (!state.snapshot) {
@@ -2273,6 +2493,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   function closePanel() {
     state.open = false;
     if (host) host.classList.remove('va-open');
+    applyDock();
     stopAiPermissionWatch();
     persistDraft();
   }
@@ -2302,7 +2523,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
   function syncHostClasses() {
     if (!host) return;
-    host.classList.toggle('va-has-form', !!(state.hasForm || state.closet));
+    host.classList.toggle('va-has-form', !!(state.hasForm || state.closet || state.itemPage));
+    host.classList.toggle('va-itempage', !!(state.itemPage && !state.hasForm));
     host.classList.toggle('va-closet', !!(state.closet && !state.hasForm));
   }
 
@@ -2370,6 +2592,19 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     renderAll();
   }
 
+  // Página pública de un anuncio propio: permite copiarlo sin abrir la edición.
+  function setItemPageMode(on) {
+    on = !!on;
+    if (on === state.itemPage) return;
+    state.itemPage = on;
+    if (on && !state.hasForm) state.tab = 'saved';
+    else if (!on && state.tab === 'saved' && !state.hasForm) state.tab = 'proposal';
+    syncHostClasses();
+    if (!state.mounted) return;
+    if (on) loadSavedItems();
+    renderAll();
+  }
+
   function setHasForm(has) {
     has = !!has;
     var was = state.hasForm;
@@ -2427,6 +2662,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     setHasForm: setHasForm,
     setFormAvailable: setFormAvailable,
     setClosetMode: setClosetMode,
+    setItemPageMode: setItemPageMode,
     refreshCloset: refreshCloset,
     onUrlChange: onUrlChange,
     refreshDynamicMedia: refreshDynamicMedia

@@ -354,8 +354,8 @@
     if (!ai) return ai;
     var prior = common.priorText(description);
     var out = Object.assign({}, ai);
-    out.resumen = common.stripUnsupportedClaims(ai.resumen, prior, 'es');
-    out.resumen_en = common.stripUnsupportedClaims(ai.resumen_en, prior, 'en');
+    out.resumen = common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen, prior, 'es'), 'es');
+    out.resumen_en = common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen_en, prior, 'en'), 'en');
     if (FAUX_RE.test(norm(ai.resumen + ' ' + prior + ' ' + ai.material))) {
       out.resumen_en = out.resumen_en.replace(/\b(?<!faux )(?<!synthetic )(?<!vegan )(?<!artificial )leather\b/gi, 'faux leather');
     }

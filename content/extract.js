@@ -552,6 +552,8 @@
     var title = valueOf(titleEl);
     var description = rawValueOf(descEl);
     var rawPrice = priceEl ? valueOf(priceEl) : '';
+    // Un «NaN €» (escrito por error en la máscara numérica de Vinted) cuenta como vacío.
+    if (/nan/i.test(rawPrice)) rawPrice = '';
 
     var size = findSize(document);
     var sizeSource = size.source;

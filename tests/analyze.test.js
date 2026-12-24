@@ -543,3 +543,17 @@ test('generate: la IA no puede inventar valoraciones ni perder las advertencias 
   const own = analyze.generate(Object.assign({}, snap, { description: orig + ' Está en buen estado.' }), { ai });
   assert.match(own.description, /buen estado/);
 });
+
+test('generate: la descripción no habla del vendedor en tercera persona', () => {
+  const snap = baseSnapshot({ title: 'Falda Pimkie', description: '', category: 'Faldas', brand: 'Pimkie', condition: 'Nuevo sin etiquetas', color: 'Multicolor', size: 'M' });
+  const ai = {
+    tipo: 'falda', color: 'multicolor', material: '', estado: '', detalles: [], palabras_clave: [], confianza: 'alta',
+    resumen: 'Falda con franjas geométricas en tonos naranjas, grises y blancos. Cintura elástica blanca. El vendedor estima que la talla es M y afirma que no tiene uso.',
+    nombre_en: 'Pimkie skirt',
+    resumen_en: 'Skirt with geometric stripes. The seller states that it has never been worn.'
+  };
+  const d = analyze.generate(snap, { ai }).description;
+  assert.doesNotMatch(d, /vendedor|seller/i);
+  assert.match(d, /La talla es M y no tiene uso\./);
+  assert.match(d, /It has never been worn\./);
+});
