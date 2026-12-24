@@ -73,7 +73,7 @@ test('buildRequestBody pide JSON estructurado solo cuando se indica', () => {
   assert.equal(structured.temperature, 0.1);
   assert.equal(structured.response_format.type, 'json_schema');
   assert.equal(structured.response_format.json_schema.strict, true);
-  assert.deepEqual(structured.response_format.json_schema.schema.required, ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'nombre_en', 'resumen_en', 'confianza']);
+  assert.deepEqual(structured.response_format.json_schema.schema.required, ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'confianza']);
 
   const plain = ai.buildRequestBody('m', {}, 'es', [], false);
   assert.equal(plain.response_format, undefined);
@@ -144,4 +144,15 @@ test('el prompt prohíbe hablar del vendedor en tercera persona (es y en)', () =
   assert.match(es, /NUNCA hables del vendedor en tercera persona/);
   assert.match(en, /first person/);
   assert.match(en, /NEVER refer to the seller in the third person/);
+});
+
+test('el prompt ya no pide traducción al inglés', () => {
+  const es = ai.buildMessages({ title: 'X' }, 'es', [])[0].content;
+  const en = ai.buildMessages({ title: 'X' }, 'en', [])[0].content;
+  for (const t of [es, en]) {
+    assert.doesNotMatch(t, /nombre_en|resumen_en/);
+  }
+  const parsed = ai.parseAiResult('{"tipo":"falda","color":"azul","material":"","estado":"","detalles":[],"palabras_clave":[],"resumen":"Falda azul.","confianza":"alta"}');
+  assert.ok(parsed && parsed.resumen === 'Falda azul.');
+  assert.equal(parsed.resumen_en, undefined);
 });

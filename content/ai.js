@@ -32,7 +32,7 @@
     '4. No uses lenguaje publicitario ni valoraciones ("ideal", "perfecto", "práctica y versátil", "gran oportunidad"). Redacta SIEMPRE en primera persona (como lo escribiría quien vende: "Tiene cintura elástica. Talla M. Sin uso.") o de forma directa e impersonal sobre el artículo; NUNCA hables del vendedor en tercera persona ("el vendedor estima/afirma/indica que…", "según el vendedor", "la vendedora…") ni atribuyas los datos a nadie: afirma los hechos directamente.',
     '5. Si se incluye un TEXTO ANTERIOR del vendedor, es la fuente PRINCIPAL: el resumen debe CONSERVAR todos sus datos concretos (medidas, usos, modelo, accesorios incluidos, cantidades, condiciones de lote o envío) reformulados con claridad, y las fotos solo los confirman o completan. Los defectos, desperfectos o signos de uso que mencione NUNCA se omiten ni se suavizan. No lo contradigas ni lo ignores por brevedad. Conserva sus advertencias y recomendaciones al comprador (p. ej. "mejor preguntar antes de comprar", "revisar el estado") con el mismo sentido y sus referencias a fotos ("tercera foto"). NO añadas valoraciones positivas que el vendedor no haya escrito ("buen estado", "como nuevo", "perfecto"): si dice que conviene revisar algo, no afirmes que está bien.',
     '6. Responde en español y SOLO con un objeto JSON válido, sin markdown ni texto fuera del JSON, con exactamente estas claves:',
-    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "nombre_en":"", "resumen_en":"", "confianza":"alta|media|baja"}',
+    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "confianza":"alta|media|baja"}',
     '- tipo: qué es el artículo (p. ej. "mochila", "zapatillas", "camiseta"), si se reconoce.',
     '- color: color o colores que se ven claramente.',
     '- material: solo si se distingue a simple vista (p. ej. "lona", "cuero", "metal"); si no, "".',
@@ -40,8 +40,6 @@
     '- detalles: hasta 5 rasgos (visibles en las fotos o recogidos del texto anterior: cremalleras, bolsillos, estampados, defectos, marcas de uso...), en frases cortas.',
     '- palabras_clave: hasta 5 palabras o expresiones cortas útiles para buscar el artículo.',
     '- resumen: descripción nueva y cohesionada (1 a 4 frases, máximo 420 caracteres) que MEZCLE lo que se ve en las fotos con TODA la información útil del TEXTO ANTERIOR y del título (sin perder ningún dato concreto ni defecto), sin repetir la marca, el color, la talla ni el estado (ya van en su propia ficha), sin hashtags, sin precio y sin lenguaje publicitario.',
-    '- nombre_en: nombre corto del artículo EN INGLÉS (2 a 6 palabras, p. ej. "Black canvas backpack"), sin marca, color ni talla si ya van aparte; si no se reconoce, "".',
-    '- resumen_en: la MISMA descripción de "resumen" traducida fielmente al inglés (máximo 420 caracteres), sin añadir información nueva ("polipiel" y "cuerina" = "faux leather", nunca "leather"); si "resumen" está vacío, "".',
     '- confianza: "alta" si las fotos son claras y se ve bien el artículo; "media" si hay dudas; "baja" si apenas se aprecia.'
   ].join('\n');
 
@@ -55,7 +53,7 @@
     '4. Do not use marketing language or praise ("ideal", "perfect", "practical and versatile", "great deal"). ALWAYS write in the first person (as the person selling would: "It has an elastic waist. Size M. Never worn.") or directly and impersonally about the item; NEVER refer to the seller in the third person ("the seller estimates/states/says that…", "according to the seller", "the owner…") nor attribute facts to anyone: state them directly.',
     '5. If a PREVIOUS TEXT from the seller is included, it is the MAIN source: the summary must KEEP all its concrete facts (measurements, uses, model, included accessories, quantities, bundle or shipping terms), rephrased clearly, and the photos only confirm or complete them. Any defects, damage or signs of wear it mentions must NEVER be omitted or softened. Do not contradict it or drop it for brevity. Keep its warnings and advice to the buyer (e.g. "better ask before buying", "check the condition") with the same meaning and its photo references ("third photo"). Do NOT add positive judgements the seller did not write ("good condition", "like new", "perfect"): if they say something should be checked, do not claim it is fine.',
     '6. Answer in English and ONLY with a valid JSON object, no markdown and no text outside the JSON, with exactly these keys:',
-    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "nombre_en":"", "resumen_en":"", "confianza":"alta|media|baja"}',
+    '{"tipo":"", "color":"", "material":"", "estado":"", "detalles":[], "palabras_clave":[], "resumen":"", "confianza":"alta|media|baja"}',
     '- tipo: what the item is (e.g. "backpack", "sneakers", "t-shirt"), if recognisable.',
     '- color: colour(s) clearly visible.',
     '- material: only if distinguishable at a glance (e.g. "canvas", "leather", "metal"); otherwise "".',
@@ -63,8 +61,6 @@
     '- detalles: up to 5 features (visible in the photos or taken from the previous text: zippers, pockets, prints, defects, signs of wear...), in short phrases.',
     '- palabras_clave: up to 5 short words or phrases useful to search for the item.',
     '- resumen: a new, cohesive description (1 to 4 sentences, max 420 characters) that MERGES what is visible in the photos with ALL the useful information from the PREVIOUS TEXT and the title (losing no concrete fact or defect), without repeating brand, colour, size or condition (they go in their own fields), without hashtags, price or marketing language.',
-    '- nombre_en: short name of the item IN ENGLISH (2 to 6 words, e.g. "Black canvas backpack"), without brand, colour or size if they go in their own fields; "" if not recognisable.',
-    '- resumen_en: the SAME description as "resumen", faithfully in English (max 420 characters), adding no new information ("polipiel", "cuerina" = "faux leather", never "leather"); "" if "resumen" is empty.',
     '- confianza: "alta" if photos are clear and the item is well visible; "media" if in doubt; "baja" if barely visible.'
   ].join('\n');
 
@@ -134,11 +130,9 @@
       detalles: { type: 'array', items: { type: 'string' } },
       palabras_clave: { type: 'array', items: { type: 'string' } },
       resumen: { type: 'string' },
-      nombre_en: { type: 'string' },
-      resumen_en: { type: 'string' },
       confianza: { type: 'string', enum: ['alta', 'media', 'baja'] }
     },
-    required: ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'nombre_en', 'resumen_en', 'confianza'],
+    required: ['tipo', 'color', 'material', 'estado', 'detalles', 'palabras_clave', 'resumen', 'confianza'],
     additionalProperties: false
   };
 
@@ -192,8 +186,6 @@
       detalles: toList(obj.detalles, 5, 90),
       palabras_clave: toList(obj.palabras_clave, 5, 30),
       resumen: toStr(obj.resumen, 420),
-      nombre_en: toStr(obj.nombre_en, 60),
-      resumen_en: toStr(obj.resumen_en, 420),
       confianza: conf
     };
   }

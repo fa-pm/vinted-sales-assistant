@@ -30,7 +30,7 @@
     // IA local (LM Studio)
     aiConfig: { baseUrl: VA.ai.DEFAULT_BASE_URL, model: '' },
     aiModels: [], aiModelsLoading: false, aiLoading: false, aiError: '',
-    aiResult: null, aiMeta: null, aiSettingsOpen: false, aiSeq: 0,
+    aiResult: null, aiMeta: null, aiSettingsOpen: false, aiAutoRun: false, aiSeq: 0,
     aiNeedsPermission: false, aiPermTimer: null, aiPermChecks: 0,
     // Anuncios guardados (export local con datos + fotos en IndexedDB)
     savedItems: [], savedLoaded: false, savedLoading: false, savedError: '',
@@ -230,6 +230,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 .ai-dot.err { background: #c0392b; }
 .ai-dot.busy { background: #e0a100; animation: va-pulse 1s ease-in-out infinite; }
 @keyframes va-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.note:empty { display: none; }
+.ai-steps { margin: 6px 0 10px 18px; padding: 0; font-size: 12px; color: #33484d; line-height: 1.6; }
 .ai-cfg { margin: 2px 0 10px; border: 1px solid #e2e9ea; border-radius: 10px; padding: 8px 10px 10px; background: #f7fafa; }
 .ai-cfg summary { cursor: pointer; font-size: 12px; font-weight: 700; color: #33484d; outline: none; }
 .ai-cfg[open] summary { margin-bottom: 8px; }
@@ -276,7 +278,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     </div>
   </header>
   <nav class="tabs" role="tablist">
-    <button class="tab active" type="button" role="tab" data-tab="proposal" id="va-tab-proposal" aria-selected="true">Análisis y propuesta</button>
+    <button class="tab active" type="button" role="tab" data-tab="proposal" id="va-tab-proposal" aria-selected="true">Propuesta</button>
     <button class="tab" type="button" role="tab" data-tab="items" id="va-tab-items" aria-selected="false">Anuncios <span class="tab-count" id="va-items-count"></span></button>
     <button class="tab" type="button" role="tab" data-tab="saved" id="va-tab-saved" aria-selected="false">Guardados <span class="tab-count" id="va-saved-count"></span></button>
     <button class="tab" type="button" role="tab" data-tab="closet" id="va-tab-closet" aria-selected="false">Armario <span class="tab-count" id="va-closet-count"></span></button>
@@ -290,7 +292,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   <footer class="foot">
     <div class="foot-info" id="va-foot-info"></div>
     <div class="foot-actions">
-      <button class="btn ghost" id="va-reload" type="button" title="Volver a leer el formulario de Vinted">↻ Releer</button>
+      <button class="btn ghost" id="va-reload" type="button" title="Volver a leer el formulario de Vinted">↻ Actualizar</button>
       <button class="btn primary" id="va-apply" type="button" disabled>Aplicar en Vinted</button>
     </div>
   </footer>
@@ -644,7 +646,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (!res) return 'No hay respuesta de la extensión (service worker). Recarga la extensión en chrome://extensions.';
     var e = String(res.error || '');
     if (/failed to fetch|networkerror|load failed|ERR_/i.test(e)) {
-      return 'No se puede conectar con LM Studio. Comprueba que está abierto y que has pulsado Start Server (pestaña Developer).';
+      return 'No se puede conectar con LM Studio. Comprueba que está abierto y con el servidor encendido.';
     }
     return e || 'LM Studio no ha respondido.';
   }
@@ -741,6 +743,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.aiError = '';
     state.aiNeedsPermission = false;
     renderAnalysisPane();
+    var autoRun = !!state.aiAutoRun;
+    state.aiAutoRun = false;
 
     sendRuntimeMessage({ type: 'va:llm', action: 'models', baseUrl: base }, function (res) {
       if (!res || !res.ok) {
@@ -754,13 +758,13 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
             if (ps && ps.granted === false) { enterAiNeedsPermission(); return; }
             state.aiError = aiErrorMessage(res);
             renderAnalysisPane();
-            showToast('No se ha podido conectar con LM Studio', 'warn');
+            showToast('No se pudo conectar con LM Studio. Sigue los pasos de «Mejorar con IA».', 'warn');
           });
           return;
         }
         state.aiError = aiErrorMessage(res);
         renderAnalysisPane();
-        showToast('No se ha podido conectar con LM Studio', 'warn');
+        showToast('No se pudo conectar con LM Studio. Sigue los pasos de «Mejorar con IA».', 'warn');
         return;
       }
       state.aiModelsLoading = false;
@@ -769,7 +773,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       state.aiModels = all.filter(function (m) { return m && m.id && !/embed/i.test(m.id); });
       state.aiError = '';
       if (!state.aiModels.length) {
-        state.aiError = 'LM Studio está conectado, pero no hay modelos de chat/visión disponibles. Descarga y carga uno con visión (tipo VLM).';
+        state.aiError = 'LM Studio responde, pero no tiene ningún modelo con visión cargado.';
         renderAnalysisPane();
         showToast('LM Studio conectado, sin modelos con visión', 'warn');
         return;
@@ -782,7 +786,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       }
       renderAnalysisPane();
       var hasVision = state.aiModels.some(function (m) { return m.type === 'vlm'; });
-      showToast(state.aiModels.length + ' modelo(s) detectado(s)' + (hasVision ? ' · con visión disponible' : ' · no se ha detectado ninguno de visión'), hasVision ? 'ok' : 'warn');
+      if (autoRun && hasVision) { runAiAnalysis(); return; }
+      showToast(hasVision ? 'Listo para mejorar con IA' : 'LM Studio responde, pero no hay ningún modelo con visión cargado.', hasVision ? 'ok' : 'warn');
     });
   }
 
@@ -822,9 +827,9 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.aiConfig.baseUrl = base;
     saveAiConfig();
     if (!state.aiConfig.model) {
-      state.aiError = 'Elige un modelo con visión en «Configurar LM Studio» (pulsa «Detectar»).';
-      state.aiSettingsOpen = true;
-      renderAnalysisPane();
+      // Sin modelo elegido: se detecta solo y, si lo encuentra, sigue con el análisis.
+      state.aiAutoRun = true;
+      detectAiModels();
       return;
     }
     if (!getRuntime()) {
@@ -929,12 +934,12 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (r.palabras_clave && r.palabras_clave.length) {
       html += '<div class="chips">' + r.palabras_clave.map(function (t) { return '<span class="pill">#' + esc(t) + '</span>'; }).join('') + '</div>';
     }
-    var info = 'Generado por tu modelo local' + (meta.model ? ' (' + esc(meta.model) + ')' : '') + ' a partir de ' + (meta.imageCount || 0) + ' foto(s).';
+    var info = 'Hecho a partir de ' + (meta.imageCount || 0) + ' foto(s).';
     if (meta.imageErrors && meta.imageErrors.length) info += ' ' + meta.imageErrors.length + ' foto(s) no se han podido leer.';
     if (r.resumen) {
       html += '<div class="ai-actions"><button class="mini-btn" type="button" data-action="ai-insert-desc">Añadir resumen a la descripción</button></div>';
     }
-    html += '<p class="hint">' + info + ' Se ha incorporado a la propuesta (descripción y hashtags). Comprueba que coincide con el artículo antes de aplicar: nada se escribe en Vinted hasta que pulses «Aplicar».</p></div>';
+    html += '<p class="hint">' + info + '</p></div>';
     return html;
   }
 
@@ -956,47 +961,41 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (state.aiNeedsPermission) return aiPermissionHtml();
     var cfg = state.aiConfig;
     var nImgs = (s.images || []).length;
-    var statusCls = 'ai-dot';
-    var statusTxt;
+    var busy = state.aiLoading || state.aiModelsLoading;
+    var btnTxt = state.aiLoading ? 'Mirando las fotos…' : (state.aiModelsLoading ? 'Conectando…' : (state.aiResult ? '✦ Volver a mejorar con IA' : '✦ Mejorar con IA'));
+
+    var html = '<p class="hint" style="margin-top:0">La IA mira tus fotos y completa la descripción. Funciona en tu ordenador, con LM Studio.</p>';
+    html += '<div class="ai-actions">' +
+      '<button class="btn-ai" type="button" data-action="ai-analyze"' + (busy || !nImgs ? ' disabled' : '') + '>' + btnTxt + '</button>' +
+      (state.aiResult && !state.aiLoading ? '<button class="link-btn" type="button" data-action="ai-clear">Quitar</button>' : '') +
+    '</div>';
+    if (!nImgs) html += '<p class="hint">Añade alguna foto para poder usarla.</p>';
+
     if (state.aiLoading) {
-      statusCls += ' busy';
-      statusTxt = 'Analizando ' + Math.min(nImgs, VA.ai.MAX_IMAGES) + ' de ' + nImgs + ' foto(s) con «' + (cfg.model || 'modelo local') + '»… puede tardar unos segundos.';
+      html += '<div class="ai-status"><span class="ai-dot busy"></span><span>Puede tardar unos segundos…</span></div>';
     } else if (state.aiError) {
-      statusCls += ' err';
-      statusTxt = state.aiError;
+      var connErr = /conectar|connect|fetch|ERR_|modelo/i.test(state.aiError);
+      html += '<div class="ai-status"><span class="ai-dot err"></span><span>' + esc(connErr && !/modelo/i.test(state.aiError) ? 'No se ha podido conectar con LM Studio.' : state.aiError) + '</span></div>' +
+        (!connErr ? '' : '<ol class="ai-steps"><li>Abre <b>LM Studio</b> en tu ordenador.</li>' +
+        '<li>Pulsa <b>Developer</b> y después <b>Start Server</b>.</li>' +
+        '<li>Carga un modelo con visión.</li>' +
+        '<li>Vuelve aquí y pulsa <b>Mejorar con IA</b>.</li></ol>');
     } else if (state.aiResult) {
-      statusCls += ' ok';
-      statusTxt = 'Análisis listo · ' + ((state.aiMeta && state.aiMeta.model) || cfg.model || 'modelo local');
-    } else {
-      statusTxt = cfg.model
-        ? 'Modelo seleccionado: ' + cfg.model + '. Pulsa «Analizar fotos con IA».'
-        : 'Configura LM Studio (servidor y modelo con visión) para analizar las fotos.';
+      html += '<div class="ai-status"><span class="ai-dot ok"></span><span>Listo: la descripción ya incluye lo que ha visto la IA. Compruébalo antes de aplicar.</span></div>' +
+        '<details class="ai-cfg"><summary>Ver lo que ha detectado</summary>' + aiResultHtml() + '</details>';
     }
 
-    var busy = state.aiLoading || state.aiModelsLoading;
-    var analyzeDisabled = busy || !nImgs;
-    var html = '<div class="ai-status"><span class="' + statusCls + '"></span><span>' + esc(statusTxt) + '</span></div>';
-
     html += '<details class="ai-cfg" id="va-ai-cfg"' + (state.aiSettingsOpen ? ' open' : '') + '>' +
-      '<summary>Configurar LM Studio</summary>' +
-      '<label class="ai-label" for="va-ai-url">Servidor local</label>' +
+      '<summary>Ajustes de IA</summary>' +
+      '<label class="ai-label" for="va-ai-url">Dirección de LM Studio</label>' +
       '<input class="text-input" id="va-ai-url" type="url" autocomplete="off" spellcheck="false" placeholder="' + esc(VA.ai.DEFAULT_BASE_URL) + '" value="' + esc(cfg.baseUrl) + '">' +
       '<label class="ai-label" for="va-ai-model">Modelo con visión</label>' +
       '<div class="ai-model-row">' +
         '<select id="va-ai-model" aria-label="Modelo de LM Studio">' + (aiModelOptions() || '<option value="">— Pulsa «Detectar» —</option>') + '</select>' +
         '<button class="mini-btn" type="button" data-action="ai-models"' + (busy ? ' disabled' : '') + '>' + (state.aiModelsLoading ? 'Buscando…' : '↻ Detectar') + '</button>' +
       '</div>' +
-      '<p class="hint">En LM Studio abre la pestaña <b>Developer</b>, pulsa <b>Start Server</b> (por defecto <code>http://127.0.0.1:1234/v1</code>) y ten cargado un modelo con visión (tipo <b>VLM</b>). Solo se permite localhost / 127.0.0.1: las fotos no salen de tu ordenador.</p>' +
+      '<p class="hint">Solo se conecta con tu propio ordenador: las fotos no salen de él.</p>' +
     '</details>';
-
-    html += '<div class="ai-actions">' +
-      '<button class="btn-ai" type="button" data-action="ai-analyze"' + (analyzeDisabled ? ' disabled' : '') + '>' + (state.aiLoading ? 'Analizando…' : '✦ Analizar fotos con IA') + '</button>' +
-      (state.aiResult && !state.aiLoading ? '<button class="link-btn" type="button" data-action="ai-clear">Quitar resultado</button>' : '') +
-    '</div>';
-    if (!nImgs) html += '<p class="hint">No hay fotos en el formulario que analizar.</p>';
-    else html += '<p class="hint">Se envían hasta ' + VA.ai.MAX_IMAGES + ' fotos reducidas a ' + VA.ai.MAX_SIDE + ' px al modelo que tengas cargado en LM Studio. El resultado es orientativo: comprueba que coincide con el artículo.</p>';
-
-    html += aiResultHtml();
     return html;
   }
 
@@ -1430,7 +1429,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         '</p>';
     }
 
-    html += '<p class="privacy" style="margin-top:12px">Cada pestaña guarda su propia propuesta en este navegador. La lista de pestañas abiertas vive solo en memoria local: no se envía nada a ningún servidor.</p>';
+    html += '<p class="privacy" style="margin-top:12px">Todo se queda en tu navegador.</p>';
 
     pane.innerHTML = html;
 
@@ -1962,8 +1961,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (!ref || !ref.data) return '';
     var fields = savedFieldsHtml(ref.data);
     if (!fields) return '';
-    return '<div class="saved-ref"><b>Datos del anuncio importado (rellénalos en Vinted)</b>' +
-      '<span class="hint" style="margin:0">La extensión escribe título, descripción y precio, y selecciona marca y estado en cuanto eliges la categoría; categoría, talla, color, material y extras los eliges tú en Vinted:</span>' +
+    return '<div class="saved-ref"><b>Te falta elegir en Vinted</b>' +
+      '<span class="hint" style="margin:0">Título, descripción y precio ya están puestos; marca y estado se eligen solos al escoger la categoría. Categoría, talla, color y material elígelos tú:</span>' +
       '<div class="saved-fields">' + fields + '</div></div>';
   }
 
@@ -2000,7 +1999,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var btnTxt = state.exporting ? (state.exportProgress || 'Guardando…') : 'Guardar este anuncio (datos + fotos)';
     var html = '<div class="section">' +
       '<h3>Copiar este anuncio para republicarlo</h3>' +
-      '<p class="hint" style="margin-top:0"><b>Uso responsable:</b> los Términos de Vinted prohíben eliminar y volver a publicar el mismo artículo varias veces o varios artículos en bloque. Úsalo con un anuncio concreto y de forma puntual. Guarda en este navegador el título, la descripción, el precio, los datos del formulario y las fotos del anuncio abierto. Después puedes borrarlo en Vinted y volver a publicarlo más tarde sin descargar y subir las fotos a mano.</p>' +
+      '<p class="hint" style="margin-top:0">Guarda el anuncio (datos y fotos) en tu navegador para no tener que descargar las fotos a mano. <b>Úsalo solo con anuncios concretos:</b> Vinted no permite borrar y volver a publicar el mismo artículo varias veces ni en bloque.</p>' +
       '<div class="saved-actions">' +
         '<button class="btn-export" type="button" data-saved-export' + ((!state.snapshot && !(state.itemPage && !state.hasForm)) || state.exporting ? ' disabled' : '') + '>' + esc(state.itemPage && !state.hasForm && !state.exporting ? 'Copiar anuncio (datos + fotos)' : btnTxt) + '</button>' +
         (!state.snapshot && !(state.itemPage && !state.hasForm) ? '<span class="hint" style="margin:0">Abre la edición de un anuncio (o espera a que aparezca el formulario) para poder guardarlo.</span>' : '') +
@@ -2017,14 +2016,14 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     } else if (state.savedError) {
       html += '<div class="empty">' + esc(state.savedError) + '</div>';
     } else if (!state.savedItems.length) {
-      html += '<div class="empty">Todavía no hay anuncios guardados. Abre la edición de uno de tus anuncios, entra en esta pestaña y pulsa «Guardar este anuncio».</div>';
+      html += '<div class="empty">Aún no has guardado ningún anuncio. Abre uno tuyo y pulsa aquí «Copiar anuncio».</div>';
     } else {
       html += state.savedItems.map(savedCardHtml).join('');
     }
     if (!isImportContext() && state.savedItems.length) {
-      html += '<p class="hint">Para volver a publicar uno, pulsa <b>Vender</b> en Vinted, abre esta sidebar en la página de artículo nuevo y pulsa «Cargar en este artículo nuevo».</p>';
+      html += '<p class="hint">Para publicarlo de nuevo: pulsa <b>Vender</b> en Vinted, abre esta barra y elige «Cargar en este artículo nuevo».</p>';
     }
-    html += '<p class="privacy" style="margin-top:12px">Los anuncios guardados (datos y fotos) se almacenan solo en este navegador (IndexedDB local) y no se envían a ningún servidor. Las fotos se leen del propio anuncio abierto (o del CDN de Vinted con el permiso de la extensión) y se borran al pulsar «Borrar» o al limpiar los datos del sitio.</p>';
+    html += '<p class="privacy" style="margin-top:12px">Lo guardado se queda solo en este navegador. No se envía a ningún sitio.</p>';
     pane.innerHTML = html;
   }
 
@@ -2053,60 +2052,16 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       return;
     }
 
-    var matDisplay = s.material ? s.material : (p && p.context.materialSource === 'text' ? p.context.materialDisplay + ' (en la descripción)' : '');
-    var colorDisplay = s.color ? s.color : (p ? p.context.colorDisplay : '');
-    var fields = [
-      ['Categoría', s.category],
-      ['Marca', s.brand],
-      ['Talla', s.size ? (s.size + (s.sizeSource === 'text' ? ' (en el texto)' : '')) : ''],
-      ['Estado', s.condition],
-      ['Color', colorDisplay],
-      ['Material', matDisplay],
-      ['Precio', s.price.raw]
-    ];
-    var grid = fields.map(function (f) {
-      return '<div class="cell' + (f[1] ? '' : ' missing') + '"><span class="k">' + esc(f[0]) + '</span><span class="v">' + (f[1] ? esc(f[1]) : 'Sin indicar') + '</span></div>';
-    }).join('');
-
-    var imgs = s.images || [];
-    var imgHtml;
-    if (imgs.length) {
-      imgHtml = '<div class="thumbs">' + imgs.slice(0, 8).map(function (im, i) {
-        var alt = im.alt || ('Foto ' + (i + 1));
-        return '<div class="thumb"><img src="' + esc(im.src) + '" alt="' + esc(alt) + '" loading="lazy" referrerpolicy="no-referrer"></div>';
-      }).join('') + '</div>' + (imgs.length > 8 ? '<p class="hint">+' + (imgs.length - 8) + ' fotos más</p>' : '');
-    } else {
-      imgHtml = '<div class="nodata">No se han detectado fotos en el formulario.</div>';
-    }
-    var iaHtml = '';
-    if (ia && ia.colorDetected) {
-      iaHtml = '<div class="pill-row"><span class="pill">Color dominante en la foto: <b>' + esc(ia.colorDetected) + '</b> (aprox.)</span></div>';
-    }
-
-    var st = s.priceStrategies, stHtml = '';
-    if (st) {
-      var cards = ['min', 'mid', 'max'].filter(function (k) { return st[k]; }).map(function (k) {
-        var it = st[k];
-        var val = it.value != null ? VA.extract.formatPriceLike(it.value, s.price.raw) : '';
-        return '<div class="pc' + (k === 'mid' ? ' mid' : '') + '"><span class="pc-label">' + esc(it.label || k) + '</span><span class="pc-val">' + (val ? esc(val) : '—') + '</span>' +
-          '<button class="mini-btn" type="button" data-use-price="' + (it.value != null ? esc(String(it.value)) : '') + '"' + (it.value == null ? ' disabled' : '') + '>Usar</button></div>';
-      }).join('');
-      stHtml = '<div class="section"><h3>Recomendación de precio de Vinted</h3><div class="pc-row">' + cards + '</div></div>';
-    }
-
-    var insights = VA.analyze.buildInsights(s, p, ia, state.aiResult);
-    var insHtml = insights.map(function (it) {
-      var glyph = it.level === 'ok' ? '✓' : it.level === 'warn' ? '!' : it.level === 'tip' ? '✦' : 'i';
+    // Solo los avisos que importan (máximo 3), en frases cortas.
+    var important = VA.analyze.importantInsights(VA.analyze.buildInsights(s, p, ia, state.aiResult), 3);
+    var insHtml = important.map(function (it) {
+      var glyph = it.level === 'warn' ? '!' : '✦';
       return '<li class="ins ' + esc(it.level) + '"><span class="ins-ic">' + glyph + '</span><span>' + esc(it.text) + '</span></li>';
     }).join('');
 
     pane.innerHTML =
-      '<div class="section" id="va-ai-section"><h3>Análisis con IA local (LM Studio)</h3>' + aiSectionHtml() + '</div>' +
-      '<div class="section"><h3>Datos leídos del formulario</h3><div class="grid">' + grid + '</div></div>' +
-      '<div class="section"><h3>Fotos (' + imgs.length + ')</h3>' + imgHtml + iaHtml + '</div>' +
-      stHtml +
-      '<div class="section"><h3>Análisis y sugerencias</h3><ul class="ins-list">' + insHtml + '</ul></div>' +
-      '<p class="privacy">Solo se leen los campos de este formulario. Sin cookies, sin scraping y sin peticiones externas.</p>';
+      (insHtml ? '<div class="section"><h3>Revisa antes de aplicar</h3><ul class="ins-list">' + insHtml + '</ul></div>' : '') +
+      '<div class="section" id="va-ai-section"><h3>Mejorar con IA</h3>' + aiSectionHtml() + '</div>';
   }
 
   function renderProposalPane() {
@@ -2114,7 +2069,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var s = state.snapshot, p = state.proposal;
     if (!pane) return;
     if (!s || !p) {
-      pane.innerHTML = '<div class="empty">Aún no hay datos. Abre la edición de un artículo o crea uno nuevo y pulsa «↻ Releer».</div>';
+      pane.innerHTML = '<div class="empty">Aún no hay datos. Abre la edición de un artículo o crea uno nuevo y pulsa «↻ Actualizar».</div>';
       updateFooter();
       return;
     }
@@ -2132,8 +2087,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
     pane.innerHTML =
       '<div class="controls">' +
-        '<span class="hint" style="margin:0">Plantilla fija: español + inglés</span>' +
-        '<button class="link-btn" type="button" data-action="regen" title="Volver a generar la propuesta a partir de los datos del formulario">↺ Regenerar</button>' +
+        '<span class="hint" style="margin:0">Propuesta para tu anuncio</span>' +
+        '<button class="link-btn" type="button" data-action="regen" title="Volver a generar la propuesta a partir de los datos del formulario">↺ Volver a generar</button>' +
       '</div>' +
 
       '<div class="field">' +
@@ -2145,7 +2100,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         '<div class="frow"><label class="flabel" for="va-desc">Descripción</label><span class="counter" id="va-desc-count"></span></div>' +
         '<textarea class="textarea" id="va-desc" maxlength="' + DESC_MAX + '" rows="11" spellcheck="true">' + esc(p.description) + '</textarea>' +
         '<div class="chips" id="va-tag-chips" aria-label="Hashtags sugeridos">' + (tagChips || '<span class="nodata">Sin hashtags sugeridos</span>') + '</div>' +
-        '<p class="hint">Pulsa un hashtag para añadirlo o quitarlo de la descripción.</p>' +
+        '<p class="hint">Pulsa un hashtag para añadirlo o quitarlo.</p>' +
       '</div>' +
 
       '<div class="field">' +
@@ -2154,8 +2109,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
           '<input class="text-input price-input" id="va-price" type="text" inputmode="decimal" autocomplete="off" placeholder="0,00 €" value="' + esc(s.price.raw || '') + '">' +
           (priceChips ? '<div class="chips" id="va-price-chips" aria-label="Precios recomendados por Vinted">' + priceChips + '</div>' : '') +
         '</div>' +
-        '<p class="note" id="va-price-note">' + esc(p.price.reason || 'Vinted no muestra recomendación de precio para este artículo.') + '</p>' +
-        '<p class="hint">Los cambios se escriben en el formulario al pulsar «Aplicar». Después revisa y guarda en Vinted.</p>' +
+        '<p class="note" id="va-price-note">' + esc(p.price.reason || '') + '</p>' +
       '</div>' +
 
       '<div id="va-analysis-wrap"></div>';
@@ -2269,7 +2223,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     }
     btn.disabled = false;
     btn.textContent = 'Aplicar ' + (c.count === 1 ? '1 cambio' : c.count + ' cambios');
-    info.textContent = 'Se escribirán directamente en el formulario de Vinted.';
+    info.textContent = 'Se escribirá en el formulario. Luego revisa y guarda en Vinted.';
     info.className = 'foot-info';
   }
 
@@ -2446,7 +2400,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       var pc = shadow && shadow.getElementById('va-price-current');
       if (pc) pc.textContent = 'Actual en Vinted: ' + (fresh.price.raw || '—');
       var pn = shadow && shadow.getElementById('va-price-note');
-      if (pn) pn.textContent = state.proposal.price.reason || 'Vinted no muestra recomendación de precio para este artículo.';
+      if (pn) pn.textContent = state.proposal.price.reason || '';
       renderSub();
       renderAnalysisPane();
       persistDraft();
@@ -2558,7 +2512,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     html += '<div class="items-head" style="margin-top:14px"><h3>Los que más se mueven</h3></div>';
     html += rep.top.length ? rep.top.map(perfCardHtml).join('') : '<div class="empty">Todavía no hay visitas ni favoritos en los anuncios cargados.</div>';
     html += '<p class="hint">Vinted carga el armario de 20 en 20: <b>baja hasta el final de la página</b> para que se incluyan los demás en el resumen. Las visitas y favoritos son los que Vinted ya muestra en cada tarjeta.</p>' +
-      '<p class="privacy" style="margin-top:12px">Solo se lee la página que tienes abierta: la extensión no abre anuncios, no hace scroll ni peticiones a Vinted, y no borra, edita ni republica nada.</p>';
+      '<p class="privacy" style="margin-top:12px">Solo lee la página que tienes abierta. No publica ni borra nada por ti.</p>';
     pane.innerHTML = html;
   }
 

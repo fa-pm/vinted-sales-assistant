@@ -114,31 +114,26 @@ test('generate: talla y marca se añaden al título sin duplicarse', () => {
   assert.equal(brandInTitle.title, 'Mochila Primark negra');
 });
 
-test('generate: plantilla fija bilingüe (español, inglés y hashtags al final)', () => {
+test('generate: plantilla fija en español con hashtags al final (sin bloque en inglés)', () => {
   // Tono e idioma ya no cambian el resultado.
   const a = analyze.generate(baseSnapshot(), {});
   const b = analyze.generate(baseSnapshot(), { lang: 'en', tone: 'minimal' });
   assert.equal(a.description, b.description);
   assert.equal(b.lang, 'es');
 
-  const [es, rest] = a.description.split('\n\n———\n\n');
-  assert.ok(rest, 'falta el separador entre idiomas');
-  assert.match(es, /^Mochila negra de Primark\.\n\n• Color: Negro\n• Material: Cuerina\n• Estado: Nuevo sin etiquetas\n\nSi tienes alguna duda o necesitas más fotos, escríbeme\.$/);
-  assert.match(rest, /• Color: Black\n• Material: Faux leather\n• Condition: New without tags\n\nIf you have any questions or need more photos, just message me\./);
-  assert.ok(a.description.indexOf('escríbeme') < a.description.indexOf('just message me'), 'primero español');
+  assert.doesNotMatch(a.description, /———/);
+  assert.doesNotMatch(a.description, /Condition:|Details:|just message me/);
+  assert.match(a.description, /^Mochila negra de Primark\.\n\n• Color: Negro\n• Material: Cuerina\n• Estado: Nuevo sin etiquetas\n\nSi tienes alguna duda o necesitas más fotos, escríbeme\./);
   assert.ok(a.description.endsWith(a.hashtags.map((t) => '#' + t).join(' ')));
-  // Los hashtags siguen en español y no salen palabras de la parte inglesa
   for (const w of ['black', 'cotton', 'condition', 'message', 'photos', 'fauxleather']) assert.ok(!a.hashtags.includes(w), w);
 });
 
-test('generate: la parte inglesa usa nombre y resumen en inglés de la IA local', () => {
+test('generate: el resumen de la IA va dentro de «Detalles» y los campos en inglés se ignoran', () => {
   const ai = { tipo: 'mochila', resumen: 'Dos bolsillos frontales.', nombre_en: 'black backpack', resumen_en: 'Two front pockets.', detalles: [], palabras_clave: [], confianza: 'alta' };
   const p = analyze.generate(baseSnapshot(), { ai });
   assert.match(p.description, /• Detalles: Dos bolsillos frontales\./);
-  assert.match(p.description, /Black backpack by Primark\.\n\n• Color: Black/);
-  assert.match(p.description, /• Details: Two front pockets\./);
+  assert.doesNotMatch(p.description, /Two front pockets|Black backpack|Details:/);
   assert.ok(!p.hashtags.includes('pockets'));
-  assert.ok(!p.hashtags.includes('backpack'));
 });
 
 test('generate: sin título ni marca no rompe y crea un título razonable', () => {
@@ -474,7 +469,7 @@ test('buildInsights: incluye lo que ha visto la IA local y avisa si tiene poca c
   assert.doesNotMatch(text, /poca confianza/);
 
   const low = analyze.buildInsights(snap, p, null, Object.assign({}, ai, { confianza: 'baja' })).map((i) => i.level + ':' + i.text).join('\n');
-  assert.match(low, /warn:La IA local tiene poca confianza/);
+  assert.match(low, /warn:La IA no está segura/);
 });
 
 test('buildInsights: avisos de fotos, color, campos y precio', () => {
@@ -504,7 +499,7 @@ test('buildInsights avisa si la propuesta pierde datos concretos del texto anter
   assert.match(warn.text, /2 veces/);
   assert.match(warn.text, /mancha/);
   // Con una descripción de la IA que los recoge, ya no avisa
-  const ai = { tipo: 'mochila', resumen: 'Usada 2 veces, mide 40 cm. Tiene una mancha en el bolsillo.', nombre_en: '', resumen_en: '', detalles: [], palabras_clave: [], confianza: 'alta' };
+  const ai = { tipo: 'mochila', resumen: 'Usada 2 veces, mide 40 cm. Tiene una mancha en el bolsillo.', detalles: [], palabras_clave: [], confianza: 'alta' };
   const p2 = analyze.generate(snap, { ai });
   assert.ok(!analyze.buildInsights(snap, p2, null, ai).some((i) => /menciona/.test(i.text)));
 });
@@ -515,27 +510,18 @@ test('generate: la IA no puede inventar valoraciones ni perder las advertencias 
   const ai = {
     tipo: 'bolso', color: 'blanco', material: 'polipiel', estado: '', detalles: [], palabras_clave: [], confianza: 'alta',
     resumen: 'Bolso blanco pequeño con cadena metálica. No tiene etiqueta interior, pero la polipiel parece en buen estado tras guardar tiempo.',
-    nombre_en: 'White Bershka shoulder bag',
-    resumen_en: 'Small white bag with a metal chain. No inner tag, but the leather appears in good condition after being stored for some time.'
   };
   const p = analyze.generate(snap, { ai });
   // Fuera la valoración inventada, pero se conserva el resto de la frase
   assert.doesNotMatch(p.description, /buen estado/);
-  assert.doesNotMatch(p.description, /good condition/);
   assert.match(p.description, /No tiene etiqueta interior\./);
-  assert.match(p.description, /No inner tag\./);
   // Se conservan tus frases con la advertencia y la referencia a la foto
   assert.match(p.description, /\(tercera foto\)/);
   assert.match(p.description, /mejor preguntar antes de comprar/);
-  assert.match(p.description, /Please ask before buying/);
-  // polipiel nunca se traduce como «leather» a secas
-  assert.match(p.description, /Material: Faux leather/);
-  assert.doesNotMatch(p.description, /\bthe leather\b/);
-  const withLeather = analyze.generate(snap, { ai: Object.assign({}, ai, { resumen_en: 'Small bag. The leather is clean.' }) });
-  assert.match(withLeather.description, /The faux leather is clean/);
+  assert.match(p.description, /Material: Polipiel/);
+  assert.doesNotMatch(p.description, /faux leather|Please ask|———/i);
   // Sin avisos de datos perdidos y sin marca duplicada ni hashtags basura
   assert.ok(!analyze.buildInsights(snap, p, null, ai).some((i) => /menciona/.test(i.text)));
-  assert.doesNotMatch(p.description, /Bershka shoulder bag by Bershka/);
   for (const bad of ['tercera', 'falta', 'tamano', 'enviar']) assert.ok(!p.hashtags.includes(bad), bad);
   // Aplicar la propuesta y regenerar no cambia nada
   assert.equal(analyze.generate(Object.assign({}, snap, { description: p.description }), { ai }).description, p.description);
@@ -548,12 +534,35 @@ test('generate: la descripción no habla del vendedor en tercera persona', () =>
   const snap = baseSnapshot({ title: 'Falda Pimkie', description: '', category: 'Faldas', brand: 'Pimkie', condition: 'Nuevo sin etiquetas', color: 'Multicolor', size: 'M' });
   const ai = {
     tipo: 'falda', color: 'multicolor', material: '', estado: '', detalles: [], palabras_clave: [], confianza: 'alta',
-    resumen: 'Falda con franjas geométricas en tonos naranjas, grises y blancos. Cintura elástica blanca. El vendedor estima que la talla es M y afirma que no tiene uso.',
-    nombre_en: 'Pimkie skirt',
-    resumen_en: 'Skirt with geometric stripes. The seller states that it has never been worn.'
+    resumen: 'Falda con franjas geométricas en tonos naranjas, grises y blancos. Cintura elástica blanca. El vendedor estima que la talla es M y afirma que no tiene uso.'
   };
   const d = analyze.generate(snap, { ai }).description;
-  assert.doesNotMatch(d, /vendedor|seller/i);
+  assert.doesNotMatch(d, /vendedor/i);
   assert.match(d, /La talla es M y no tiene uso\./);
-  assert.match(d, /It has never been worn\./);
+});
+
+test('importantInsights: solo advertencias y pocas fotos, máximo 3', () => {
+  const list = [
+    { level: 'tip', text: 'Título sugerido' },
+    { level: 'info', text: 'Descripción larga' },
+    { key: 'photos', level: 'info', text: 'Tienes 2 fotos' },
+    { level: 'warn', text: 'Falta algo' },
+    { key: 'price', level: 'tip', text: 'Precio alto' },
+    { level: 'ok', text: 'Todo bien' },
+    { level: 'warn', text: 'Otro aviso' }
+  ];
+  const out = analyze.importantInsights(list, 3);
+  assert.deepEqual(out.map((i) => i.text), ['Falta algo', 'Otro aviso', 'Tienes 2 fotos']);
+  assert.ok(!analyze.importantInsights(list, 5).some((i) => i.key === 'price'), 'el precio no va en los avisos');
+  assert.deepEqual(analyze.importantInsights([{ level: 'tip', text: 'x' }, { level: 'ok', text: 'y' }]), []);
+  assert.deepEqual(analyze.importantInsights(null), []);
+});
+
+test('importantInsights con un anuncio real: no enseña avisos informativos', () => {
+  const snap = baseSnapshot();
+  const p = analyze.generate(snap, {});
+  const all = analyze.buildInsights(snap, p, null, null);
+  const imp = analyze.importantInsights(all, 3);
+  assert.ok(imp.length <= 3);
+  assert.ok(imp.every((i) => i.level === 'warn' || i.key === 'photos'));
 });

@@ -335,8 +335,6 @@
       detalles: cleanStringList(ai.detalles, 5, 90),
       palabras_clave: cleanStringList(ai.palabras_clave, 5, 30),
       resumen: clean(ai.resumen).slice(0, 420),
-      nombre_en: clean(ai.nombre_en).slice(0, 60),
-      resumen_en: clean(ai.resumen_en).slice(0, 420),
       confianza: conf
     };
     if (!out.tipo && !out.color && !out.material && !out.estado && !out.detalles.length && !out.palabras_clave.length && !out.resumen) return null;
@@ -345,23 +343,13 @@
 
   // Garantías sobre el texto de la IA respecto al texto anterior del vendedor:
   //  - fuera las frases con valoraciones positivas que él no escribió;
-  //  - «polipiel» y similares se traducen como faux leather, no como leather;
   //  - las frases suyas con medidas, defectos, advertencias o referencias a fotos
   //    que la IA no recoja se añaden tal cual a «Detalles».
-  var FAUX_RE = /(polipiel|cuerina|piel sintetica|simil ?piel|ecopiel|piel vegana)/;
-
   function sanitizeAi(ai, description) {
     if (!ai) return ai;
     var prior = common.priorText(description);
     var out = Object.assign({}, ai);
     out.resumen = common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen, prior, 'es'), 'es');
-    out.resumen_en = common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen_en, prior, 'en'), 'en');
-    if (FAUX_RE.test(norm(ai.resumen + ' ' + prior + ' ' + ai.material))) {
-      out.resumen_en = out.resumen_en.replace(/\b(?<!faux )(?<!synthetic )(?<!vegan )(?<!artificial )leather\b/gi, 'faux leather');
-    }
-    if (/(antes de comprar|pregunt\w+ antes|consult\w+ antes|mejor pregunt\w+)/.test(norm(prior)) && !/before (?:buying|purchasing)/i.test(out.resumen_en) && out.resumen_en) {
-      out.resumen_en = clean(out.resumen_en + ' Please ask before buying so I can send more photos and you can check the condition.');
-    }
     var aiText = clean(out.resumen) || clean((out.detalles || []).join('; '));
     out.keep = prior ? common.keepSentences(prior, aiText) : [];
     return out;
@@ -503,7 +491,7 @@
     // propuesta y regenerar, el texto de la IA no genera hashtags nuevos.
     var skip = {};
     if (ai) {
-      var aiTexts = [ai.tipo, ai.color, ai.material, ai.estado, ai.resumen, ai.nombre_en, ai.resumen_en]
+      var aiTexts = [ai.tipo, ai.color, ai.material, ai.estado, ai.resumen]
         .concat(ai.detalles || []).concat(ai.palabras_clave || []);
       aiTexts.forEach(function (txt) {
         tokens(txt).forEach(function (t) { if (t.length >= 3) skip[t] = 1; });
@@ -521,31 +509,25 @@
   /* Cuerpo de la descripción                                            */
   /* ------------------------------------------------------------------ */
 
-  // Plantilla fija de cada bloque (la repite en español y en inglés):
+  // Plantilla fija de la descripción:
   //   Descripción corta.
   //
   //   • Color: …   • Material: …   • Estado: …   • Detalles: …
   //
   //   Cierre.
   // Marca y talla no van en viñetas: ya están en su propio campo de Vinted.
-  function translateMaterials(materials) {
-    return materials.map(function (m) { return MATERIAL_EN[norm(m)] || m; }).join(', ');
-  }
-
   function buildBullets(ctx, lang, conditionLabel, ai) {
     var labels = L[lang];
     var bullets = [];
-    var color = lang === 'en' ? (COLOR_EN[ctx.colorKey] || ctx.colorDisplay) : ctx.colorDisplay;
+    var color = ctx.colorDisplay;
     if (color) bullets.push('• ' + labels.color + ': ' + color);
-    var material = lang === 'en' ? translateMaterials(ctx.materials) : ctx.materialDisplay;
+    var material = ctx.materialDisplay;
     if (material) bullets.push('• ' + labels.material + ': ' + material);
     if (conditionLabel) bullets.push('• ' + labels.condition + ': ' + conditionLabel);
     // La descripción nueva (mezcla de lo visto en las fotos y del anuncio
     // existente que devuelve la IA) va dentro de «Detalles», en una sola línea.
     if (ai) {
-      var aiText = lang === 'en'
-        ? clean(ai.resumen_en)
-        : [clean(ai.resumen) || clean((ai.detalles || []).join('; '))].concat(ai.keep || []).filter(Boolean).join(' ');
+      var aiText = [clean(ai.resumen) || clean((ai.detalles || []).join('; '))].concat(ai.keep || []).filter(Boolean).join(' ');
       if (aiText) bullets.push('• ' + labels.details + ': ' + aiText);
     }
     return bullets;
@@ -569,12 +551,7 @@
     var brand = clean(s.brand);
     var brandUsable = brand && !isGenericBrand(brand);
     var opener = '';
-    if (lang === 'en') {
-      // La parte inglesa necesita el nombre en inglés que devuelve la IA local.
-      var nameEn = ai ? clean(ai.nombre_en) : '';
-      var brandInName = brandUsable && norm(nameEn).indexOf(norm(brand)) !== -1;
-      if (nameEn) opener = cap(nameEn) + (brandUsable && !brandInName ? labels.of + brand : '') + '.';
-    } else {
+    {
       // El gancho usa el título original (si existe) para poder añadir "de Marca";
       // si el título estaba vacío, usa el título sugerido.
       var title = clean(s.title) || clean(ctx.titleSuggestion);
@@ -599,9 +576,9 @@
     return blocks.join('\n\n');
   }
 
-  // Descripción final: bloque en español, bloque en inglés y hashtags.
+  // Descripción final: bloque en español y hashtags (Vinted ya ofrece traducir los anuncios).
   function buildBody(s, ctx, ai) {
-    return buildBlock(s, ctx, 'es', ai) + '\n\n' + LANG_SEPARATOR + '\n\n' + buildBlock(s, ctx, 'en', ai);
+    return buildBlock(s, ctx, 'es', ai);
   }
 
   function composeDescription(body, tags) {
@@ -693,7 +670,7 @@
       if (proposal && proposal.description) {
         var lost = common.missingFacts(common.priorText(s.description), proposal.description);
         if (lost.length) {
-          out.push({ level: 'warn', text: 'Tu descripción actual menciona ' + lost.slice(0, 6).join(', ') + ' y la propuesta no lo incluye. Añádelo a mano o analiza las fotos con la IA local (usa tu texto anterior).' });
+          out.push({ level: 'warn', text: 'Tu descripción actual menciona ' + lost.slice(0, 6).join(', ') + ' y la propuesta no lo incluye. Añádelo a mano o pulsa «Mejorar con IA».' });
         }
       }
     }
@@ -716,9 +693,9 @@
     // Imágenes
     var count = s.images ? s.images.length : 0;
     if (count === 0) out.push({ level: 'warn', text: 'No se han detectado fotos en el formulario.' });
-    else if (count === 1) out.push({ level: 'tip', text: 'Solo hay 1 foto. Añade más ángulos (frontal, trasera, detalles y etiqueta) para vender antes.' });
-    else if (count < 4) out.push({ level: 'info', text: 'Se han detectado ' + count + ' fotos. Con 4-6 fotos claras suele mejorar la conversión.' });
-    else out.push({ level: 'ok', text: 'Se han detectado ' + count + ' fotos.' });
+    else if (count === 1) out.push({ key: 'photos', level: 'tip', text: 'Solo hay 1 foto. Con más ángulos (delante, detrás, detalles y etiqueta) se vende antes.' });
+    else if (count < 4) out.push({ key: 'photos', level: 'info', text: 'Tienes ' + count + ' fotos. Con 4 o más suele venderse antes.' });
+    else out.push({ level: 'ok', text: 'Tienes ' + count + ' fotos.' });
 
     if (imageAnalysis) {
       if (imageAnalysis.colorDetected) {
@@ -748,13 +725,13 @@
         out.push({ level: 'info', text: 'La propuesta incluye el resumen y los detalles visibles que ha detectado la IA local.' });
       }
       if (ai.confianza === 'baja') {
-        out.push({ level: 'warn', text: 'La IA local tiene poca confianza en el análisis de las fotos. Revisa el texto antes de aplicar.' });
+        out.push({ level: 'warn', text: 'La IA no está segura de lo que ve en las fotos. Revisa el texto antes de aplicar.' });
       }
     }
 
     // Precio (recomendación que muestra el propio Vinted en el formulario)
     if (proposal && proposal.price && proposal.price.reason) {
-      out.push({ level: proposal.price.level || 'info', text: proposal.price.reason });
+      out.push({ key: 'price', level: proposal.price.level || 'info', text: proposal.price.reason });
     }
 
     // Atributos extra
@@ -763,6 +740,20 @@
     }
 
     return out;
+  }
+
+  // Avisos que de verdad importan a quien vende, en pocas frases: todas las
+  // advertencias y, después, las pocas fotos. El precio se explica junto a su campo.
+  function importantInsights(list, max) {
+    max = max > 0 ? max : 3;
+    list = Array.isArray(list) ? list : [];
+    var picked = [];
+    function take(fn) {
+      list.forEach(function (it) { if (picked.length < max && picked.indexOf(it) === -1 && fn(it)) picked.push(it); });
+    }
+    take(function (it) { return it.level === 'warn'; });
+    take(function (it) { return it.key === 'photos'; });
+    return picked;
   }
 
   /* ------------------------------------------------------------------ */
@@ -848,6 +839,7 @@
   VA.analyze = {
     generate: generate,
     buildInsights: buildInsights,
+    importantInsights: importantInsights,
     categorySingular: categorySingular,
     detectColor: detectColor,
     matchCondition: matchCondition,
