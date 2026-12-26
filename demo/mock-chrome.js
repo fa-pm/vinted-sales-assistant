@@ -88,7 +88,31 @@
   // La demo se sirve por http://127.0.0.1, así que puede llamar a LM Studio directamente
   // si este permite CORS desde el origen de la demo.
   var common = window.VintedAssistant.common;
+  // Claves de API de la demo: solo en memoria de esta página (la extensión real las guarda
+  // en chrome.storage.local, dentro del service worker).
+  var demoKeys = {};
+  function aiKey(msg, cb) {
+    var prov = common.getProvider(msg.provider);
+    if (!(prov.needsKey || prov.keyOptional)) { cb({ ok: false, error: prov.name + ' no usa clave de API.' }); return; }
+    var origin = common.originPattern(prov.editableUrl ? common.resolveBaseUrl(msg.baseUrl, prov.baseUrl) : prov.baseUrl);
+    if (msg.action === 'set') {
+      if (!/^[\x21-\x7e]{8,512}$/.test(String(msg.key || '').trim())) { cb({ ok: false, error: 'La clave no parece válida. Cópiala entera, sin espacios.' }); return; }
+      demoKeys[prov.id] = { origin: origin };
+      cb({ ok: true, state: 'saved' }); return;
+    }
+    if (msg.action === 'clear') { delete demoKeys[prov.id]; cb({ ok: true, state: 'none' }); return; }
+    var e = demoKeys[prov.id];
+    cb({ ok: true, state: !e ? 'none' : (e.origin === origin ? 'saved' : 'other-server') });
+  }
+
   function llm(msg, cb) {
+    var prov = common.getProvider(msg.provider);
+    if (!prov.local) {
+      // La demo no llama a servicios en la nube: solo enseña los avisos de clave.
+      if (prov.needsKey && !demoKeys[prov.id]) { cb({ ok: false, code: 'no-key', error: 'Falta la clave de API de ' + prov.name + '. Pégala en «Ajustes de IA».' }); return; }
+      cb({ ok: false, error: 'En la demo no se llama a servicios en la nube. Instala la extensión para usar ' + prov.name + '.' });
+      return;
+    }
     var base = common.resolveBaseUrl(msg.baseUrl);
     if (!base || !common.isLocalBaseUrl(base)) { cb({ ok: false, error: 'Solo se permite un servidor local: http://localhost o http://127.0.0.1.' }); return; }
     var fail = function (err) {
@@ -167,6 +191,7 @@
         return;
       }
       if (msg.type === 'va:llm') return llm(msg, reply);
+      if (msg.type === 'va:ai-key') return aiKey(msg, reply);
       // En la demo no hay permisos de host que conceder (y la página no puede abrir grant.html).
       if (msg.type === 'va:permission-status') return reply({ granted: true });
       if (msg.type === 'va:open-grant') return reply({ ok: false });

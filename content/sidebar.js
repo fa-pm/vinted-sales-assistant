@@ -12,7 +12,8 @@
 
   var DRAFT_PREFIX = 'va:draft:';
   var NEW_ITEM_KEY = 'va:new-item-key';
-  var AI_CONFIG_KEY = 'va:ai:config';
+  var AI_CONFIG_KEY = 'va:ai:config';          // configuración antigua (solo LM Studio), en el sitio
+  var AI_SETTINGS_KEY = 'vaAiConfig';           // configuración actual, en chrome.storage.local (sin claves)
   var SYNC_MS = 4000;
   var DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
   var PERMISSION_POLL_MS = 1000;
@@ -27,8 +28,9 @@
     itemKey: '', newItemKey: '', tabId: null, openItems: [], appliedOk: false, lastItemsJson: '', imagesSig: '', analysisDirty: false,
     lastThumbSent: '', heartbeatTimer: null, persistTimer: null, syncTimer: null, urlTimer: null,
     msgBound: false,
-    // IA local (LM Studio)
-    aiConfig: { baseUrl: VA.ai.DEFAULT_BASE_URL, model: '' },
+    // IA (en tu ordenador o en la nube): servicio elegido, modelo y permisos
+    aiConfig: { provider: 'lmstudio', baseUrl: VA.ai.DEFAULT_BASE_URL, model: '' },
+    aiProfiles: {}, aiConsent: {}, aiKeyState: 'none', aiKeyBusy: false, aiPermOrigin: '',
     aiModels: [], aiModelsLoading: false, aiLoading: false, aiError: '',
     aiResult: null, aiMeta: null, aiSettingsOpen: false, aiAutoRun: false, aiSeq: 0,
     aiNeedsPermission: false, aiPermTimer: null, aiPermChecks: 0,
@@ -239,6 +241,14 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 .ai-model-row { display: flex; gap: 6px; align-items: center; }
 .ai-model-row select { flex: 1 1 auto; min-width: 0; background: #fff; border: 1px solid #cfdbdd; border-radius: 9px; padding: 8px 8px; font-size: 12.5px; color: #14252b; }
 .ai-model-row .mini-btn { margin-top: 0; flex: 0 0 auto; padding: 5px 10px; }
+.ai-model-row .text-input { flex: 1 1 auto; min-width: 0; }
+.ai-select { width: 100%; background: #fff; border: 1px solid #cfdbdd; border-radius: 9px; padding: 8px 8px; font-size: 12.5px; color: #14252b; }
+.ai-secret { -webkit-text-security: disc; text-security: disc; }
+.ai-key-ok { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #0c7a3d; font-weight: 600; margin: 2px 0 6px; }
+.ai-privacy { margin: 10px 0 6px; padding: 8px 10px; font-size: 11.5px; line-height: 1.45; color: #5b3d00; background: #fff6e0; border: 1px solid #f0d9a0; border-radius: 9px; }
+.ai-consent { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; color: #14252b; margin: 4px 0 2px; cursor: pointer; }
+.ai-consent input { margin-top: 2px; }
+.hint.warn { color: #b3261e; }
 .ai-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .ai-actions .mini-btn { margin-top: 0; }
 .btn-ai { border-radius: 9px; padding: 8px 12px; font-size: 12.5px; font-weight: 700; background: #14252b; color: #fff; transition: background .15s ease, opacity .15s ease; }
@@ -610,45 +620,159 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   }
 
   /* ------------------------------------------------------------------ */
-  /* IA local (LM Studio): configuración, análisis y resultado           */
+  /* IA (local o en la nube): configuración, análisis y resultado        */
   /* ------------------------------------------------------------------ */
 
+  function aiProv() { return VA.ai.getProvider(state.aiConfig.provider); }
+
+  function aiProvLabel(prov) { return prov.menu || prov.name; }
+
+  // Dirección efectiva del servicio elegido ('' si no es válida).
+  function aiBase() {
+    var prov = aiProv();
+    if (!prov.editableUrl) return prov.baseUrl;
+    if (!String(state.aiConfig.baseUrl || '').trim()) return '';
+    var base = VA.ai.resolveBaseUrl(state.aiConfig.baseUrl, prov.baseUrl);
+    if (!base || !VA.ai.isAllowedBaseUrl(base)) return '';
+    if (prov.local && VA.ai.isCloudBaseUrl(base)) return '';
+    return base;
+  }
+
+  function aiBadUrlMessage() {
+    return aiProv().local
+      ? 'Este servicio solo funciona en tu ordenador o tu red local (p. ej. http://127.0.0.1:1234/v1).'
+      : 'Escribe la dirección del servidor, con https:// (o http:// solo si está en tu red local).';
+  }
+
+  function aiHost(base) {
+    try { return new URL(base).host; } catch (e) { return ''; }
+  }
+
+  // Las fotos y el texto salen de tu red: hace falta que lo aceptes una vez.
+  function aiNeedsConsent() {
+    var base = aiBase();
+    return !!base && VA.ai.isCloudBaseUrl(base);
+  }
+
+  function aiConsentKey() { return aiProv().id + '|' + VA.common.originPattern(aiBase()); }
+
+  function aiConsented() { return state.aiConsent[aiConsentKey()] === true; }
+
+  // Cada servicio recuerda su dirección y su modelo.
+  function applyAiProfile() {
+    var prov = aiProv();
+    var p = state.aiProfiles[prov.id] || {};
+    state.aiConfig.baseUrl = (prov.editableUrl && typeof p.baseUrl === 'string' && p.baseUrl.trim()) ? p.baseUrl.trim() : prov.baseUrl;
+    state.aiConfig.model = (typeof p.model === 'string' && p.model.trim()) ? p.model.trim() : (prov.model || '');
+  }
+
   function loadAiConfig() {
-    try {
-      var d = JSON.parse(localStorage.getItem(AI_CONFIG_KEY) || 'null');
+    loadSettings([AI_SETTINGS_KEY], function (r) {
+      var d = r && r[AI_SETTINGS_KEY];
       if (d && typeof d === 'object') {
-        if (typeof d.baseUrl === 'string' && d.baseUrl.trim()) state.aiConfig.baseUrl = d.baseUrl.trim();
-        if (typeof d.model === 'string') state.aiConfig.model = d.model.trim();
+        if (typeof d.provider === 'string') state.aiConfig.provider = VA.ai.getProvider(d.provider).id;
+        if (d.profiles && typeof d.profiles === 'object') state.aiProfiles = d.profiles;
+        if (d.consent && typeof d.consent === 'object') state.aiConsent = d.consent;
+      } else {
+        // Configuración anterior (solo LM Studio), guardada en el sitio.
+        try {
+          var old = JSON.parse(localStorage.getItem(AI_CONFIG_KEY) || 'null');
+          if (old && typeof old === 'object') {
+            state.aiProfiles = { lmstudio: { baseUrl: String(old.baseUrl || ''), model: String(old.model || '') } };
+          }
+        } catch (e) { /* configuración por defecto */ }
       }
-    } catch (e) { /* configuración por defecto */ }
+      applyAiProfile();
+      refreshAiKeyState();
+      if (state.snapshot) renderAnalysisPane();
+    });
   }
 
   function saveAiConfig() {
-    try {
-      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ baseUrl: state.aiConfig.baseUrl, model: state.aiConfig.model }));
-    } catch (e) { /* almacenamiento no disponible */ }
+    var prov = aiProv();
+    state.aiProfiles[prov.id] = { baseUrl: prov.editableUrl ? state.aiConfig.baseUrl : '', model: state.aiConfig.model };
+    // Aquí nunca se guardan claves: viven solo en el service worker.
+    saveSetting(AI_SETTINGS_KEY, { provider: prov.id, profiles: state.aiProfiles, consent: state.aiConsent });
+  }
+
+  // Pregunta al service worker si hay clave guardada para este servicio y servidor.
+  function refreshAiKeyState() {
+    var prov = aiProv();
+    state.aiKeyState = 'none';
+    if (!(prov.needsKey || prov.keyOptional) || !getRuntime()) return;
+    var base = aiBase();
+    if (!base) return;
+    sendRuntimeMessage({ type: 'va:ai-key', action: 'status', provider: prov.id, baseUrl: base }, function (res) {
+      if (aiProv().id !== prov.id) return;
+      state.aiKeyState = res && res.ok ? res.state : 'none';
+      if (state.snapshot && state.open) renderAnalysisPane();
+    });
+  }
+
+  function saveAiKey() {
+    var prov = aiProv();
+    var input = shadow && shadow.getElementById('va-ai-key');
+    var key = input ? String(input.value || '').trim() : '';
+    if (input) input.value = '';           // la clave no se queda en la página
+    if (!key) { showToast('Pega primero tu clave de API', 'warn'); return; }
+    var base = aiBase();
+    if (!base) { state.aiError = aiBadUrlMessage(); state.aiSettingsOpen = true; renderAnalysisPane(); return; }
+    state.aiKeyBusy = true;
+    renderAnalysisPane();
+    sendRuntimeMessage({ type: 'va:ai-key', action: 'set', provider: prov.id, baseUrl: base, key: key }, function (res) {
+      state.aiKeyBusy = false;
+      if (res && res.ok) {
+        state.aiKeyState = 'saved';
+        state.aiError = '';
+        showToast('Clave guardada en este navegador', 'ok');
+      } else {
+        showToast((res && res.error) || 'No se ha podido guardar la clave', 'warn', 5200);
+      }
+      state.aiSettingsOpen = true;
+      renderAnalysisPane();
+    });
+  }
+
+  function clearAiKey() {
+    var prov = aiProv();
+    var base = aiBase();
+    sendRuntimeMessage({ type: 'va:ai-key', action: 'clear', provider: prov.id, baseUrl: base }, function (res) {
+      if (res && res.ok) { state.aiKeyState = 'none'; showToast('Clave borrada', 'info'); }
+      else showToast((res && res.error) || 'No se ha podido borrar la clave', 'warn');
+      state.aiSettingsOpen = true;
+      renderAnalysisPane();
+    });
+  }
+
+  // Antes de enviar nada fuera de tu red hay que aceptarlo (una vez por servicio).
+  function askAiConsent() {
+    var prov = aiProv();
+    state.aiAutoRun = false;
+    state.aiSettingsOpen = true;
+    state.aiError = 'Antes de usar ' + prov.name + ', marca en «Ajustes de IA» que aceptas que tus fotos y el texto del anuncio se envíen a ese servicio.';
+    renderAnalysisPane();
   }
 
   function aiModelOptions() {
     var list = (state.aiModels || []).slice();
-    var cur = state.aiConfig.model;
-    if (cur && !list.some(function (m) { return m.id === cur; })) list.unshift({ id: cur, type: '' });
     list.sort(function (a, b) { return (a.type === 'vlm' ? 0 : 1) - (b.type === 'vlm' ? 0 : 1); });
     return list.map(function (m) {
-      return '<option value="' + esc(m.id) + '"' + (m.id === cur ? ' selected' : '') + '>' +
-        esc(m.id) + (m.type === 'vlm' ? ' · visión' : '') + '</option>';
+      return '<option value="' + esc(m.id) + '"' + (m.type === 'vlm' ? ' label="' + esc(m.id) + ' · visión"' : '') + '></option>';
     }).join('');
   }
 
-  // Si LM Studio responde con un error de red, se explica cómo arrancarlo.
+  // Si el servicio responde con un error de red, se explica qué revisar.
   // Los mensajes concretos del service worker (con URL, tiempo de espera, demo/CORS…) se respetan.
   function aiErrorMessage(res) {
+    var prov = aiProv();
     if (!res) return 'No hay respuesta de la extensión (service worker). Recarga la extensión en chrome://extensions.';
     var e = String(res.error || '');
     if (/failed to fetch|networkerror|load failed|ERR_/i.test(e)) {
-      return 'No se puede conectar con LM Studio. Comprueba que está abierto y con el servidor encendido.';
+      return prov.local
+        ? 'No se puede conectar con ' + prov.name + '. Comprueba que está abierto y con el servidor encendido.'
+        : 'No se ha podido conectar con ' + prov.name + '. Comprueba tu conexión a internet.';
     }
-    return e || 'LM Studio no ha respondido.';
+    return e || prov.name + ' no ha respondido.';
   }
 
   /* --- Permisos de host retenidos por Chrome ------------------------- */
@@ -661,8 +785,9 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.aiPermTimer = null;
   }
 
-  function enterAiNeedsPermission() {
+  function enterAiNeedsPermission(origin) {
     stopAiPermissionWatch();
+    state.aiPermOrigin = typeof origin === 'string' ? origin : '';
     state.aiNeedsPermission = true;
     state.aiModelsLoading = false;
     state.aiLoading = false;
@@ -677,16 +802,16 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     state.aiNeedsPermission = false;
     state.aiPermChecks = 0;
     renderAnalysisPane();
-    showToast('Permiso concedido · conectando con LM Studio…', 'ok');
+    showToast('Permiso concedido · conectando…', 'ok');
     detectAiModels();
   }
 
   function checkAiPermission(silent) {
     if (!getRuntime()) {
-      if (!silent) showToast('La IA local solo funciona con la extensión cargada en Chrome.', 'warn');
+      if (!silent) showToast('La IA solo funciona con la extensión cargada en Chrome.', 'warn');
       return;
     }
-    sendRuntimeMessage({ type: 'va:permission-status' }, function (res) {
+    sendRuntimeMessage({ type: 'va:permission-status', origin: state.aiPermOrigin }, function (res) {
       if (res && res.granted === true) { aiPermissionGranted(); return; }
       if (!silent) showToast('El permiso aún no está concedido. Pulsa «Conceder permiso…» y elige «Permitir» en el aviso de Chrome.', 'warn', 5200);
     });
@@ -698,7 +823,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     function tick() {
       if (!state.aiNeedsPermission || !state.open) { stopAiPermissionWatch(); return; }
       if (++state.aiPermChecks > PERMISSION_POLL_MAX) { stopAiPermissionWatch(); return; }
-      sendRuntimeMessage({ type: 'va:permission-status' }, function (res) {
+      sendRuntimeMessage({ type: 'va:permission-status', origin: state.aiPermOrigin }, function (res) {
         if (!state.aiNeedsPermission) return;
         if (res && res.granted === true) { aiPermissionGranted(); return; }
         state.aiPermTimer = setTimeout(tick, PERMISSION_POLL_MS);
@@ -709,10 +834,10 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
   function requestAiPermission() {
     if (!getRuntime()) {
-      showToast('La IA local solo funciona con la extensión cargada en Chrome.', 'warn');
+      showToast('La IA solo funciona con la extensión cargada en Chrome.', 'warn');
       return;
     }
-    sendRuntimeMessage({ type: 'va:open-grant' }, function (res) {
+    sendRuntimeMessage({ type: 'va:open-grant', origin: state.aiPermOrigin }, function (res) {
       if (res && res.ok) {
         showToast('Se ha abierto una pestaña para conceder el permiso', 'info', 4200);
         watchAiPermission();
@@ -724,68 +849,87 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
   function detectAiModels() {
     if (state.aiModelsLoading) return;
+    var prov = aiProv();
     if (!getRuntime()) {
-      state.aiError = 'La IA local solo funciona con la extensión cargada en Chrome.';
+      state.aiError = 'La IA solo funciona con la extensión cargada en Chrome.';
       renderAnalysisPane();
       return;
     }
-    var rawUrl = state.aiConfig.baseUrl;
-    var base = VA.ai.resolveBaseUrl(rawUrl);
-    if (!base || !VA.ai.isLocalBaseUrl(base)) {
-      state.aiError = 'El servidor debe ser local: http://localhost o http://127.0.0.1 (p. ej. http://127.0.0.1:1234/v1).';
+    var base = aiBase();
+    if (!base) {
+      state.aiError = aiBadUrlMessage();
       state.aiSettingsOpen = true;
       renderAnalysisPane();
       return;
     }
-    state.aiConfig.baseUrl = base;
+    if (prov.editableUrl) state.aiConfig.baseUrl = base;
     saveAiConfig();
+    if (aiNeedsConsent() && !aiConsented()) { askAiConsent(); return; }
     state.aiModelsLoading = true;
     state.aiError = '';
     state.aiNeedsPermission = false;
     renderAnalysisPane();
     var autoRun = !!state.aiAutoRun;
     state.aiAutoRun = false;
+    var origin = VA.common.originPattern(base);
 
-    sendRuntimeMessage({ type: 'va:llm', action: 'models', baseUrl: base }, function (res) {
+    sendRuntimeMessage({ type: 'va:llm', action: 'models', provider: prov.id, baseUrl: base }, function (res) {
+      if (aiProv().id !== prov.id) { state.aiModelsLoading = false; return; }
       if (!res || !res.ok) {
         state.aiModelsLoading = false;
-        if (res && res.code === 'needs-permission') { enterAiNeedsPermission(); return; }
+        if (res && res.code === 'needs-permission') { enterAiNeedsPermission(res.origin || origin); return; }
+        if (res && (res.code === 'no-key' || res.code === 'key-other-server')) {
+          state.aiKeyState = res.code === 'no-key' ? 'none' : 'other-server';
+          state.aiError = res.error;
+          state.aiSettingsOpen = true;
+          renderAnalysisPane();
+          showToast(res.error, 'warn', 5200);
+          return;
+        }
         var raw = String((res && res.error) || '');
-        var maybeNetwork = !res || /failed to fetch|networkerror|load failed|ERR_|no se puede conectar|no ha respondido|timeout/i.test(raw);
+        var maybeNetwork = !res || /failed to fetch|networkerror|load failed|ERR_|no se puede conectar|no se ha podido conectar|no ha respondido|timeout/i.test(raw);
+        var fail = function () {
+          state.aiError = aiErrorMessage(res);
+          renderAnalysisPane();
+          showToast(prov.local ? 'No se pudo conectar con ' + prov.name + '. Sigue los pasos de «Mejorar con IA».' : 'No se pudo conectar con ' + prov.name + '. Revisa «Ajustes de IA».', 'warn');
+        };
         if (maybeNetwork) {
           // Un "fallo de red" puede ser en realidad un permiso de host retenido (bloqueo CORS).
-          sendRuntimeMessage({ type: 'va:permission-status' }, function (ps) {
-            if (ps && ps.granted === false) { enterAiNeedsPermission(); return; }
-            state.aiError = aiErrorMessage(res);
-            renderAnalysisPane();
-            showToast('No se pudo conectar con LM Studio. Sigue los pasos de «Mejorar con IA».', 'warn');
+          sendRuntimeMessage({ type: 'va:permission-status', origin: origin }, function (ps) {
+            if (ps && ps.granted === false) { enterAiNeedsPermission(origin); return; }
+            fail();
           });
           return;
         }
-        state.aiError = aiErrorMessage(res);
-        renderAnalysisPane();
-        showToast('No se pudo conectar con LM Studio. Sigue los pasos de «Mejorar con IA».', 'warn');
+        fail();
         return;
       }
       state.aiModelsLoading = false;
+      var isLm = prov.id === 'lmstudio';
       var all = Array.isArray(res.models) ? res.models : [];
-      // Los modelos de embeddings no sirven para analizar fotos: no se ofrecen.
-      state.aiModels = all.filter(function (m) { return m && m.id && !/embed/i.test(m.id); });
+      // Los modelos que no son de chat (embeddings, audio, imágenes…) no sirven para analizar fotos.
+      state.aiModels = all.filter(function (m) { return m && m.id && !/embed|whisper|tts|dall-e|moderation|transcribe|realtime|audio|image-gen|gpt-image/i.test(m.id); });
       state.aiError = '';
       if (!state.aiModels.length) {
-        state.aiError = 'LM Studio responde, pero no tiene ningún modelo con visión cargado.';
+        state.aiError = isLm
+          ? 'LM Studio responde, pero no tiene ningún modelo con visión cargado.'
+          : prov.name + ' responde, pero no ha listado ningún modelo. Escribe su nombre en «Ajustes de IA».';
+        state.aiSettingsOpen = !isLm;
         renderAnalysisPane();
-        showToast('LM Studio conectado, sin modelos con visión', 'warn');
+        showToast(isLm ? 'LM Studio conectado, sin modelos con visión' : 'Conectado, pero sin lista de modelos', 'warn');
         return;
       }
       var known = state.aiModels.some(function (m) { return m.id === state.aiConfig.model; });
-      if (!known) {
+      // LM Studio solo lista lo que tiene cargado: si el modelo ya no está, se elige otro.
+      // En los demás servicios se respeta el que hayas escrito.
+      if (!known && (isLm || !state.aiConfig.model)) {
         var vision = state.aiModels.filter(function (m) { return m.type === 'vlm'; });
-        state.aiConfig.model = (vision[0] || state.aiModels[0]).id;
+        var preferred = !isLm && state.aiModels.filter(function (m) { return m.id === prov.model; })[0];
+        state.aiConfig.model = (preferred || vision[0] || state.aiModels[0]).id;
         saveAiConfig();
       }
       renderAnalysisPane();
-      var hasVision = state.aiModels.some(function (m) { return m.type === 'vlm'; });
+      var hasVision = !isLm || state.aiModels.some(function (m) { return m.type === 'vlm'; });
       if (autoRun && hasVision) { runAiAnalysis(); return; }
       showToast(hasVision ? 'Listo para mejorar con IA' : 'LM Studio responde, pero no hay ningún modelo con visión cargado.', hasVision ? 'ok' : 'warn');
     });
@@ -817,14 +961,25 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
   function runAiAnalysis() {
     if (state.aiLoading || !state.snapshot) return;
-    var base = VA.ai.resolveBaseUrl(state.aiConfig.baseUrl);
-    if (!base || !VA.ai.isLocalBaseUrl(base)) {
-      state.aiError = 'El servidor debe ser local: http://localhost o http://127.0.0.1 (p. ej. http://127.0.0.1:1234/v1).';
+    var prov = aiProv();
+    var base = aiBase();
+    if (!base) {
+      state.aiError = aiBadUrlMessage();
       state.aiSettingsOpen = true;
       renderAnalysisPane();
       return;
     }
-    state.aiConfig.baseUrl = base;
+    if (prov.editableUrl) state.aiConfig.baseUrl = base;
+    if (aiNeedsConsent() && !aiConsented()) { askAiConsent(); return; }
+    if (prov.needsKey && state.aiKeyState !== 'saved') {
+      state.aiAutoRun = false;
+      state.aiSettingsOpen = true;
+      state.aiError = state.aiKeyState === 'other-server'
+        ? 'La clave guardada es de otro servidor. Vuelve a pegarla en «Ajustes de IA».'
+        : 'Falta la clave de API de ' + prov.name + '. Pégala en «Ajustes de IA».';
+      renderAnalysisPane();
+      return;
+    }
     saveAiConfig();
     if (!state.aiConfig.model) {
       // Sin modelo elegido: se detecta solo y, si lo encuentra, sigue con el análisis.
@@ -833,7 +988,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       return;
     }
     if (!getRuntime()) {
-      state.aiError = 'La IA local solo funciona con la extensión cargada en Chrome.';
+      state.aiError = 'La IA solo funciona con la extensión cargada en Chrome.';
       renderAnalysisPane();
       return;
     }
@@ -850,6 +1005,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     renderAnalysisPane();
 
     VA.ai.analyze({
+      provider: prov.id,
       baseUrl: base,
       model: state.aiConfig.model,
       snapshot: state.snapshot,
@@ -872,10 +1028,14 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     }, function (err) {
       if (seq !== state.aiSeq || itemKey !== state.itemKey) return;
       state.aiLoading = false;
-      if (err && err.code === 'needs-permission') { enterAiNeedsPermission(); return; }
+      if (err && err.code === 'needs-permission') { enterAiNeedsPermission(err.origin || VA.common.originPattern(base)); return; }
+      if (err && (err.code === 'no-key' || err.code === 'key-other-server')) {
+        state.aiKeyState = err.code === 'no-key' ? 'none' : 'other-server';
+        state.aiSettingsOpen = true;
+      }
       state.aiError = aiErrorMessage({ error: String(err && err.message || err) });
       renderAnalysisPane();
-      showToast('La IA local no ha podido analizar las fotos', 'warn', 5000);
+      showToast('La IA no ha podido analizar las fotos', 'warn', 5000);
     });
   }
 
@@ -944,9 +1104,15 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   }
 
   function aiPermissionHtml() {
-    return '<div class="ai-perm">' +
-      '<p class="ai-perm-title">Chrome ha retenido el permiso de conexión</p>' +
-      '<p class="hint">Al añadirse la IA local, la extensión necesita permiso para hablar con LM Studio en tu ordenador (<code>http://127.0.0.1</code> / <code>http://localhost</code>) y para leer las fotos del anuncio desde el CDN de Vinted. Mientras no lo concedas, Chrome bloquea la conexión.</p>' +
+    var o = state.aiPermOrigin;
+    var site = o ? o.replace(/^https?:\/\//, '').replace(/\/\*$/, '') : '';
+    var fixed = !o || o === 'http://localhost/*' || o === 'http://127.0.0.1/*';
+    var head = fixed
+      ? '<p class="ai-perm-title">Chrome ha retenido el permiso de conexión</p>' +
+        '<p class="hint">La extensión necesita permiso para hablar con tu IA local en tu ordenador (<code>http://127.0.0.1</code> / <code>http://localhost</code>) y para leer las fotos del anuncio desde el CDN de Vinted (<code>*.vinted.net</code>). Solo se usa para eso.</p>'
+      : '<p class="ai-perm-title">Permiso para conectar con ' + esc(site) + '</p>' +
+        '<p class="hint">Chrome necesita tu permiso para que la extensión hable con <b>' + esc(site) + '</b> (solo ese servidor). Tus fotos y el texto del anuncio se enviarán a ese servicio cuando pulses «Mejorar con IA».</p>';
+    return '<div class="ai-perm">' + head +
       '<div class="ai-actions">' +
         '<button class="btn-ai" type="button" data-action="ai-grant">Conceder permiso…</button>' +
         '<button class="link-btn" type="button" data-action="ai-perm-check">Ya lo he concedido · comprobar</button>' +
@@ -955,16 +1121,62 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     '</div>';
   }
 
+  function aiProviderOptions() {
+    var groups = [
+      { id: 'local', title: 'En tu ordenador (privado)' },
+      { id: 'cloud', title: 'En la nube (con tu clave de API)' },
+      { id: 'other', title: 'Otro' }
+    ];
+    return groups.map(function (g) {
+      var items = VA.ai.PROVIDERS.filter(function (p) { return p.group === g.id; });
+      if (!items.length) return '';
+      return '<optgroup label="' + esc(g.title) + '">' + items.map(function (p) {
+        return '<option value="' + esc(p.id) + '"' + (p.id === state.aiConfig.provider ? ' selected' : '') + '>' + esc(aiProvLabel(p)) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('');
+  }
+
+  function aiStepsHtml(prov) {
+    var steps;
+    if (prov.id === 'lmstudio') {
+      steps = ['Abre <b>LM Studio</b> en tu ordenador.', 'Pulsa <b>Developer</b> y después <b>Start Server</b>.', 'Carga un modelo con visión.', 'Vuelve aquí y pulsa <b>Mejorar con IA</b>.'];
+    } else if (prov.id === 'ollama') {
+      steps = ['Abre <b>Ollama</b> (o ejecuta <b>ollama serve</b>).', 'Descarga un modelo con visión, por ejemplo <b>qwen2.5vl</b> o <b>llava</b>.', 'Si da error 403, arráncalo con <b>OLLAMA_ORIGINS=chrome-extension://*</b>.', 'Vuelve aquí y pulsa <b>Mejorar con IA</b>.'];
+    } else {
+      steps = ['Arranca tu servidor y comprueba la dirección en <b>Ajustes de IA</b>.', 'Asegúrate de que sirve un modelo con visión.', 'Vuelve aquí y pulsa <b>Mejorar con IA</b>.'];
+    }
+    return '<ol class="ai-steps">' + steps.map(function (t) { return '<li>' + t + '</li>'; }).join('') + '</ol>';
+  }
+
+  function aiKeyHtml(prov) {
+    if (!(prov.needsKey || prov.keyOptional)) return '';
+    var saved = state.aiKeyState === 'saved';
+    var host = aiHost(aiBase());
+    return '<label class="ai-label" for="va-ai-key">Clave de API' + (prov.keyOptional ? ' (opcional)' : '') + '</label>' +
+      (saved ? '<div class="ai-key-ok"><span>✓ Clave guardada en este navegador</span><button class="link-btn" type="button" data-action="ai-key-clear">Borrar</button></div>' : '') +
+      (state.aiKeyState === 'other-server' ? '<p class="hint warn">La clave guardada es de otro servidor. Pega la de este.</p>' : '') +
+      '<div class="ai-model-row">' +
+        // type="text" oculto con CSS: así Chrome no ofrece guardarla como contraseña de Vinted.
+        '<input class="text-input ai-secret" id="va-ai-key" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore placeholder="' + (saved ? 'Pega una nueva para cambiarla' : 'Pega tu clave de API') + '">' +
+        '<button class="mini-btn" type="button" data-action="ai-key-save"' + (state.aiKeyBusy ? ' disabled' : '') + '>' + (state.aiKeyBusy ? 'Guardando…' : 'Guardar') + '</button>' +
+      '</div>' +
+      '<p class="hint">Se guarda solo en este navegador y solo se envía a ' + esc(host || 'ese servidor') + '.' + (prov.keyHost ? ' La consigues en ' + esc(prov.keyHost) + '.' : '') + '</p>';
+  }
+
   function aiSectionHtml() {
     var s = state.snapshot;
     if (!s) return '';
     if (state.aiNeedsPermission) return aiPermissionHtml();
     var cfg = state.aiConfig;
+    var prov = aiProv();
+    var cloud = aiNeedsConsent();
+    var host = aiHost(aiBase());
     var nImgs = (s.images || []).length;
     var busy = state.aiLoading || state.aiModelsLoading;
     var btnTxt = state.aiLoading ? 'Mirando las fotos…' : (state.aiModelsLoading ? 'Conectando…' : (state.aiResult ? '✦ Volver a mejorar con IA' : '✦ Mejorar con IA'));
 
-    var html = '<p class="hint" style="margin-top:0">La IA mira tus fotos y completa la descripción. Funciona en tu ordenador, con LM Studio.</p>';
+    var html = '<p class="hint" style="margin-top:0">La IA mira tus fotos y completa la descripción. ' +
+      (cloud ? 'Usa tu cuenta de ' + esc(prov.name) + ': las fotos se envían a ese servicio.' : 'Funciona en tu ordenador, con ' + esc(prov.name) + '.') + '</p>';
     html += '<div class="ai-actions">' +
       '<button class="btn-ai" type="button" data-action="ai-analyze"' + (busy || !nImgs ? ' disabled' : '') + '>' + btnTxt + '</button>' +
       (state.aiResult && !state.aiLoading ? '<button class="link-btn" type="button" data-action="ai-clear">Quitar</button>' : '') +
@@ -974,12 +1186,10 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (state.aiLoading) {
       html += '<div class="ai-status"><span class="ai-dot busy"></span><span>Puede tardar unos segundos…</span></div>';
     } else if (state.aiError) {
-      var connErr = /conectar|connect|fetch|ERR_|modelo/i.test(state.aiError);
-      html += '<div class="ai-status"><span class="ai-dot err"></span><span>' + esc(connErr && !/modelo/i.test(state.aiError) ? 'No se ha podido conectar con LM Studio.' : state.aiError) + '</span></div>' +
-        (!connErr ? '' : '<ol class="ai-steps"><li>Abre <b>LM Studio</b> en tu ordenador.</li>' +
-        '<li>Pulsa <b>Developer</b> y después <b>Start Server</b>.</li>' +
-        '<li>Carga un modelo con visión.</li>' +
-        '<li>Vuelve aquí y pulsa <b>Mejorar con IA</b>.</li></ol>');
+      var isConn = prov.local && /conectar|connect|fetch|ERR_/i.test(state.aiError);
+      var showSteps = prov.local && (isConn || /modelo/i.test(state.aiError));
+      var msg = isConn && !/modelo/i.test(state.aiError) ? 'No se ha podido conectar con ' + prov.name + '.' : state.aiError;
+      html += '<div class="ai-status"><span class="ai-dot err"></span><span>' + esc(msg) + '</span></div>' + (showSteps ? aiStepsHtml(prov) : '');
     } else if (state.aiResult) {
       html += '<div class="ai-status"><span class="ai-dot ok"></span><span>Listo: la descripción ya incluye lo que ha visto la IA. Compruébalo antes de aplicar.</span></div>' +
         '<details class="ai-cfg"><summary>Ver lo que ha detectado</summary>' + aiResultHtml() + '</details>';
@@ -987,16 +1197,28 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
 
     html += '<details class="ai-cfg" id="va-ai-cfg"' + (state.aiSettingsOpen ? ' open' : '') + '>' +
       '<summary>Ajustes de IA</summary>' +
-      '<label class="ai-label" for="va-ai-url">Dirección de LM Studio</label>' +
-      '<input class="text-input" id="va-ai-url" type="url" autocomplete="off" spellcheck="false" placeholder="' + esc(VA.ai.DEFAULT_BASE_URL) + '" value="' + esc(cfg.baseUrl) + '">' +
+      '<label class="ai-label" for="va-ai-provider">Servicio de IA</label>' +
+      '<select class="ai-select" id="va-ai-provider" aria-label="Servicio de IA">' + aiProviderOptions() + '</select>';
+    if (prov.editableUrl) {
+      html += '<label class="ai-label" for="va-ai-url">Dirección del servidor</label>' +
+        '<input class="text-input" id="va-ai-url" type="url" autocomplete="off" spellcheck="false" placeholder="' + esc(prov.baseUrl || 'https://…/v1') + '" value="' + esc(cfg.baseUrl) + '">';
+    } else {
+      html += '<p class="hint">Servidor: <b>' + esc(host) + '</b></p>';
+    }
+    html += aiKeyHtml(prov) +
       '<label class="ai-label" for="va-ai-model">Modelo con visión</label>' +
       '<div class="ai-model-row">' +
-        '<select id="va-ai-model" aria-label="Modelo de LM Studio">' + (aiModelOptions() || '<option value="">— Pulsa «Detectar» —</option>') + '</select>' +
+        '<input class="text-input" id="va-ai-model" list="va-ai-models" autocomplete="off" spellcheck="false" placeholder="' + esc(prov.model || 'Nombre del modelo') + '" value="' + esc(cfg.model) + '">' +
+        '<datalist id="va-ai-models">' + aiModelOptions() + '</datalist>' +
         '<button class="mini-btn" type="button" data-action="ai-models"' + (busy ? ' disabled' : '') + '>' + (state.aiModelsLoading ? 'Buscando…' : '↻ Detectar') + '</button>' +
-      '</div>' +
-      '<p class="hint">Solo se conecta con tu propio ordenador: las fotos no salen de él.</p>' +
-    '</details>';
-    return html;
+      '</div>';
+    if (cloud) {
+      html += '<div class="ai-privacy"><b>Privacidad:</b> al pulsar «Mejorar con IA», las fotos y el texto de tu anuncio se envían a <b>' + esc(host) + '</b>. Revisa su política de datos y sus costes: pueden cobrarte por uso.</div>' +
+        '<label class="ai-consent"><input type="checkbox" id="va-ai-consent"' + (aiConsented() ? ' checked' : '') + '> Lo entiendo y quiero usar este servicio</label>';
+    } else {
+      html += '<p class="hint">Solo se conecta con tu propio ordenador o tu red: las fotos no salen de ahí.</p>';
+    }
+    return html + '</details>';
   }
 
   /* ------------------------------------------------------------------ */
@@ -2291,6 +2513,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     if (action === 'ai-models') { detectAiModels(); return; }
     if (action === 'ai-analyze') { runAiAnalysis(); return; }
     if (action === 'ai-clear') { clearAiResult(); showToast('Resultado de la IA quitado · propuesta regenerada sin IA', 'info'); return; }
+    if (action === 'ai-key-save') { saveAiKey(); return; }
+    if (action === 'ai-key-clear') { clearAiKey(); return; }
     if (action === 'ai-grant') { requestAiPermission(); return; }
     if (action === 'ai-perm-check') { checkAiPermission(false); }
   }
@@ -2304,11 +2528,33 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
   function onAiFieldChange(ev) {
     var t = ev.target;
     if (!t) return;
+    if (t.id === 'va-ai-provider') {
+      saveAiConfig();                                   // guarda la dirección y el modelo del servicio anterior
+      state.aiConfig.provider = VA.ai.getProvider(t.value).id;
+      applyAiProfile();
+      state.aiModels = [];
+      state.aiError = '';
+      state.aiNeedsPermission = false;
+      state.aiSettingsOpen = true;
+      saveAiConfig();
+      refreshAiKeyState();
+      renderAnalysisPane();
+      return;
+    }
+    if (t.id === 'va-ai-consent') {
+      if (aiBase()) state.aiConsent[aiConsentKey()] = !!t.checked;
+      if (t.checked) state.aiError = '';
+      saveAiConfig();
+      state.aiSettingsOpen = true;
+      renderAnalysisPane();
+      return;
+    }
     if (t.id === 'va-ai-url') {
-      var base = VA.ai.resolveBaseUrl(t.value);
+      var base = VA.ai.resolveBaseUrl(t.value, aiProv().baseUrl);
       // Si lo escrito no es una URL válida, se conserva tal cual para que el usuario lo corrija.
       state.aiConfig.baseUrl = base || t.value.trim();
       saveAiConfig();
+      refreshAiKeyState();
       if (base !== t.value.trim()) {
         renderAnalysisPane();
         var again = shadow && shadow.getElementById('va-ai-cfg');
@@ -2317,19 +2563,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       return;
     }
     if (t.id === 'va-ai-model') {
-      state.aiConfig.model = t.value;
+      state.aiConfig.model = t.value.trim();
       saveAiConfig();
-      // Actualiza solo el texto de estado para no perder el foco en el desplegable.
-      var sec = shadow && shadow.getElementById('va-ai-section');
-      if (sec) {
-        var dot = sec.querySelector('.ai-status .ai-dot');
-        var txt = sec.querySelector('.ai-status span:last-child');
-        if (dot && txt && !state.aiLoading && !state.aiError && !state.aiResult) {
-          txt.textContent = state.aiConfig.model
-            ? 'Modelo seleccionado: ' + state.aiConfig.model + '. Pulsa «Analizar fotos con IA».'
-            : 'Configura LM Studio (servidor y modelo con visión) para analizar las fotos.';
-        }
-      }
     }
   }
 

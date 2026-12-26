@@ -57,3 +57,56 @@ test('stripThirdPerson quita las atribuciones al vendedor y afirma el dato', () 
   );
   assert.equal(common.stripThirdPerson('', 'es'), '');
 });
+
+test('stripPhotoContext quita el fondo o la superficie, pero no datos reales de la prenda', () => {
+  assert.equal(
+    common.stripPhotoContext('Pantalón capri blanco con cintura elástica. El artículo se encuentra doblado sobre una superficie con estampado floral.'),
+    'Pantalón capri blanco con cintura elástica.'
+  );
+  assert.equal(common.stripPhotoContext('Vestido midi con caída fluida, doblado sobre una cama blanca.'), 'Vestido midi con caída fluida.');
+  assert.equal(common.stripPhotoContext('Top en la mesa de madera, escote cuadrado.'), 'Top, escote cuadrado.');
+  assert.equal(common.stripPhotoContext('Falda plisada con cintura elástica, sobre un fondo de tela estampada, y forro interior.'), 'Falda plisada con cintura elástica y forro interior.');
+  // Datos de la prenda: no se tocan
+  for (const t of ['Bolso en tela vaquera con cierre de cremallera.', 'Camisa con tela fluida y botones.', 'Camiseta con estampado floral en el pecho.', 'Incluye etiqueta interior marca HUA YI FASHION S.L., talla L/XL.']) {
+    assert.equal(common.stripPhotoContext(t), t);
+  }
+  assert.equal(common.stripPhotoContext(''), '');
+});
+
+test('servicios de IA: catálogo, direcciones admitidas y permisos por servidor', () => {
+  const ids = common.AI_PROVIDERS.map((p) => p.id);
+  assert.deepEqual(ids, ['lmstudio', 'ollama', 'vllm', 'openai', 'gemini', 'claude', 'openrouter', 'custom']);
+  assert.equal(common.getProvider('claude').format, 'anthropic');
+  assert.equal(common.getProvider('desconocido').id, 'lmstudio');
+  // Los servicios en la nube tienen dirección fija y piden clave; los locales no
+  common.AI_PROVIDERS.filter((p) => p.group === 'cloud').forEach((p) => {
+    assert.equal(p.needsKey, true, p.id);
+    assert.equal(p.editableUrl, false, p.id);
+    assert.equal(common.isAllowedBaseUrl(p.baseUrl), true, p.id);
+    assert.equal(common.isCloudBaseUrl(p.baseUrl), true, p.id);
+  });
+  common.AI_PROVIDERS.filter((p) => p.local).forEach((p) => {
+    assert.equal(p.needsKey, false, p.id);
+    assert.equal(common.isCloudBaseUrl(p.baseUrl), false, p.id);
+  });
+
+  assert.equal(common.isAllowedBaseUrl('https://api.openai.com/v1'), true);
+  assert.equal(common.isAllowedBaseUrl('http://api.openai.com/v1'), false);
+  assert.equal(common.isAllowedBaseUrl('http://192.168.0.5:11434/v1'), true);
+  assert.equal(common.isAllowedBaseUrl('http://172.32.0.1/v1'), false);
+  assert.equal(common.isAllowedBaseUrl('https://user:pw@api.openai.com/v1'), false);
+  assert.equal(common.isAllowedBaseUrl('ftp://localhost/v1'), false);
+  assert.equal(common.isPrivateHost('mi-pc.local'), true);
+  assert.equal(common.isPrivateHost('999.1.1.1'), false);
+
+  assert.equal(common.originPattern('https://api.openai.com/v1'), 'https://api.openai.com/*');
+  assert.equal(common.originPattern('http://localhost:1234/v1'), 'http://localhost/*');
+  assert.equal(common.originPattern('javascript:alert(1)'), '');
+  assert.equal(common.isOriginPattern('https://api.openai.com/*'), true);
+  assert.equal(common.isOriginPattern('https://*.com/*'), false);
+  assert.equal(common.isOriginPattern('file:///x/*'), false);
+
+  // Sin esquema: http en tu red, https en internet
+  assert.equal(common.resolveBaseUrl('192.168.1.5:11434'), 'http://192.168.1.5:11434/v1');
+  assert.equal(common.resolveBaseUrl('api.groq.com/openai/v1'), 'https://api.groq.com/openai/v1');
+});

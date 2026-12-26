@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Permiso para la IA local · Asistente Vinted</title>
+  <title>Permiso para la IA · Asistente Vinted</title>
   <style>
     :root { color-scheme: light; }
     * { box-sizing: border-box; }
@@ -29,13 +29,20 @@
 <body>
   <main class="card">
     <div class="logo" aria-hidden="true">✦</div>
-    <h1>Permiso para conectar con tu IA local</h1>
-    <p>Al actualizar la extensión, Chrome ha <b>retenido los permisos nuevos</b> de <b>Asistente Vinted</b>. Para analizar las fotos con LM Studio necesita tu visto bueno:</p>
-    <ul>
-      <li>Conectar con tu servidor local de LM Studio (<code>http://localhost</code> y <code>http://127.0.0.1</code>).</li>
-      <li>Leer las fotos del anuncio desde el CDN de Vinted (<code>*.vinted.net</code>) para enviárselas a tu modelo local.</li>
-    </ul>
-    <p class="note">Sin este permiso, Chrome bloquea la conexión con LM Studio. Solo se usa para eso: los datos van únicamente a tu modelo local en tu ordenador.</p>
+    <h1 id="title">Permiso para conectar con tu IA local</h1>
+    <div id="intro">
+      <p>Al actualizar la extensión, Chrome ha <b>retenido los permisos nuevos</b> de <b>Asistente Vinted</b>. Para analizar las fotos con tu IA local (LM Studio, Ollama, vLLM…) necesita tu visto bueno:</p>
+      <ul>
+        <li>Conectar con tu servidor local (<code>http://localhost</code> y <code>http://127.0.0.1</code>).</li>
+        <li>Leer las fotos del anuncio desde el CDN de Vinted (<code>*.vinted.net</code>) para enviárselas a tu modelo.</li>
+      </ul>
+      <p class="note">Sin este permiso, Chrome bloquea la conexión. Solo se usa para eso: los datos van únicamente a tu modelo local en tu ordenador.</p>
+    </div>
+    <div id="intro-site" hidden>
+      <p>Para usar <b id="site-name"></b> como IA, la extensión necesita tu permiso para conectar con <b>este servidor</b>:</p>
+      <ul><li><code id="site-origin"></code></li></ul>
+      <p class="note">Solo se permite ese servidor, nada más. Las <b>fotos y el texto de tu anuncio</b> se enviarán a ese servicio con tu clave de API cuando pulses «Mejorar con IA». Puedes quitar el permiso cuando quieras en <code>chrome://extensions</code>.</p>
+    </div>
     <button id="grant" type="button">Conceder permiso y volver a Vinted</button>
     <p id="status" role="status" aria-live="polite"></p>
     <p class="fine">Cuando Chrome muestre el aviso, elige <b>Permitir</b>. También puedes gestionarlo en <code>chrome://extensions</code> → <b>Asistente Vinted</b> → <b>Detalles</b> → <b>Acceso a sitios</b>.</p>

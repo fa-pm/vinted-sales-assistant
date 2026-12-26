@@ -566,3 +566,14 @@ test('importantInsights con un anuncio real: no enseña avisos informativos', ()
   assert.ok(imp.length <= 3);
   assert.ok(imp.every((i) => i.level === 'warn' || i.key === 'photos'));
 });
+
+test('generate: el fondo de la foto no entra en la descripción', () => {
+  const snap = baseSnapshot({ title: 'Pantalón capri blanco', description: '', category: 'Pantalones', brand: '', condition: '', color: 'Blanco', size: 'L/XL' });
+  const ai = {
+    tipo: 'pantalón capri', color: 'blanco', material: '', estado: '', detalles: [], palabras_clave: [], confianza: 'alta',
+    resumen: 'Pantalón capri con cintura elástica y cuerda de ajuste negra con texto repetido. Incluye etiqueta interior, talla L/XL. El artículo se encuentra doblado sobre una superficie con estampado floral.'
+  };
+  const d = analyze.generate(snap, { ai }).description;
+  assert.match(d, /cintura elástica y cuerda de ajuste negra/);
+  assert.doesNotMatch(d, /superficie|doblado|floral/);
+});

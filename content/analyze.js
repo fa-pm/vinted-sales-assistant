@@ -349,7 +349,7 @@
     if (!ai) return ai;
     var prior = common.priorText(description);
     var out = Object.assign({}, ai);
-    out.resumen = common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen, prior, 'es'), 'es');
+    out.resumen = common.stripPhotoContext(common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen, prior, 'es'), 'es'));
     var aiText = clean(out.resumen) || clean((out.detalles || []).join('; '));
     out.keep = prior ? common.keepSentences(prior, aiText) : [];
     return out;

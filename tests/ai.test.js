@@ -130,8 +130,15 @@ test('insertIntoDescription añade el resumen antes de los hashtags y sin duplic
   assert.equal(ai.insertIntoDescription('', 'Lleva dos bolsillos.').text, 'Lleva dos bolsillos.');
 });
 
-test('analyze rechaza configuración no local, sin modelo, sin fotos o sin extensión', async () => {
-  await assert.rejects(() => ai.analyze({ baseUrl: 'http://192.168.1.9:1234/v1', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /local/);
+test('analyze rechaza direcciones no válidas, sin modelo, sin fotos o sin extensión', async () => {
+  // Servicio local: solo tu ordenador o tu red, nunca internet
+  await assert.rejects(() => ai.analyze({ baseUrl: 'https://example.com/v1', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /ordenador|red local/);
+  await assert.rejects(() => ai.analyze({ provider: 'ollama', baseUrl: 'https://example.com/v1', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /ordenador|red local/);
+  // Otro servicio: https, o http solo en tu red
+  await assert.rejects(() => ai.analyze({ provider: 'custom', baseUrl: 'http://example.com/v1', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /no es válida/);
+  await assert.rejects(() => ai.analyze({ provider: 'custom', baseUrl: '', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /no es válida/);
+  // Servicio en la nube: la dirección es fija y no hay que darla
+  await assert.rejects(() => ai.analyze({ provider: 'openai', model: '', images: [{ src: 'data:image/png;base64,AA' }] }), /modelo/i);
   await assert.rejects(() => ai.analyze({ baseUrl: 'http://127.0.0.1:1234/v1', model: '', images: [{ src: 'data:image/png;base64,AA' }] }), /modelo/i);
   await assert.rejects(() => ai.analyze({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'm', images: [] }), /fotos/i);
   await assert.rejects(() => ai.analyze({ baseUrl: 'http://127.0.0.1:1234/v1', model: 'm', images: [{ src: 'data:image/png;base64,AA' }] }), /extensión/);
@@ -155,4 +162,15 @@ test('el prompt ya no pide traducción al inglés', () => {
   const parsed = ai.parseAiResult('{"tipo":"falda","color":"azul","material":"","estado":"","detalles":[],"palabras_clave":[],"resumen":"Falda azul.","confianza":"alta"}');
   assert.ok(parsed && parsed.resumen === 'Falda azul.');
   assert.equal(parsed.resumen_en, undefined);
+});
+
+test('el prompt ignora el fondo y pide un tono cuidado y de moda (es y en)', () => {
+  const es = ai.buildMessages({ title: 'X' }, 'es', [])[0].content;
+  const en = ai.buildMessages({ title: 'X' }, 'en', [])[0].content;
+  assert.match(es, /NUNCA menciones el fondo, la superficie/);
+  assert.match(es, /estilista/);
+  assert.match(es, /neutro/);
+  assert.match(en, /NEVER mention the background/);
+  assert.match(en, /stylist/);
+  assert.match(en, /neutral/);
 });

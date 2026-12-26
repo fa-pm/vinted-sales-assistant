@@ -1,8 +1,8 @@
 // Asistente Vinted — Service worker (MV3)
 // Coordina las pestañas de edición abiertas: mantiene la lista de anuncios
 // abiertos (en storage.session, solo memoria local) y permite saltar de una
-// pestaña a otra. También hace de puente con LM Studio local y con las fotos
-// del CDN de Vinted cuando se usa la IA (ver más abajo). No lee cookies.
+// pestaña a otra. También hace de puente con el servicio de IA que elijas (local o
+// en la nube) y con las fotos del CDN de Vinted (ver más abajo). No lee cookies.
 'use strict';
 
 if (typeof importScripts === 'function') {
@@ -166,19 +166,28 @@ function focusTab(tabId, windowId) {
 }
 
 /* ------------------------------------------------------------------ */
-/* IA local (LM Studio) e imágenes del CDN                            */
+/* IA (en tu ordenador o en la nube) e imágenes del CDN               */
 /* ------------------------------------------------------------------ */
 // El service worker hace de puente porque la página de Vinted (https) no puede
-// llamar a http://localhost por mixed-content/CORS. Solo se permite:
-//  - servidor LM Studio en http://localhost o http://127.0.0.1 (cualquier puerto)
-//  - descargar imágenes de https://*.vinted.net (sin cookies) para enviarlas al
-//    modelo local como datos adjuntos. Nada sale de tu ordenador.
+// llamar a http://localhost ni a otros servidores por mixed-content/CORS. Solo
+// se conecta con el servicio que tú eliges en «Ajustes de IA»:
+//  - en tu ordenador o tu red (LM Studio, Ollama, vLLM…): nada sale de tu red;
+//  - en la nube (OpenAI, Gemini, Claude, OpenRouter u otro): las fotos y el texto
+//    del anuncio van a ese servicio con TU clave de API. Chrome pide permiso para
+//    ese servidor concreto la primera vez.
+// Las claves se guardan solo en este navegador (chrome.storage.local), solo las lee
+// este service worker (nunca llegan a la página ni a los content scripts) y solo se
+// envían al servidor para el que se guardaron.
+// También se descargan imágenes de https://*.vinted.net (sin cookies) para enviarlas
+// al modelo como datos adjuntos.
 
 var LLM_CHAT_TIMEOUT_MS = 180000;
 var LLM_MODELS_TIMEOUT_MS = 8000;
 var LLM_NATIVE_MODELS_TIMEOUT_MS = 4000;
 var IMAGE_TIMEOUT_MS = 20000;
 var IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+var KEYS_STORAGE = 'va:aiKeys';
+var ANTHROPIC_VERSION = '2023-06-01';
 
 function fetchWithTimeout(url, opts, timeoutMs) {
   return new Promise(function (resolve, reject) {
@@ -206,23 +215,177 @@ function fetchWithTimeout(url, opts, timeoutMs) {
   });
 }
 
-function connErrorMessage(baseUrl, err) {
-  var m = String((err && err.message) || err || '');
-  if (m === 'timeout') return 'LM Studio no ha respondido a tiempo (' + baseUrl + ').';
-  // Errores del propio servidor (HTTP 4xx/5xx): se muestra su mensaje tal cual.
-  if (/ha respondido \d+|^LM Studio \(/.test(m)) return m;
-  return 'No se puede conectar con LM Studio en ' + baseUrl + '. Comprueba que está abierto y que has pulsado Start Server (pestaña Developer).';
+/* --- Claves de API ---------------------------------------------------- */
+
+function localArea() {
+  var c = getChrome();
+  return c && c.storage && c.storage.local ? c.storage.local : null;
 }
 
-function listModels(baseUrl) {
-  return fetchWithTimeout(baseUrl + '/models', { method: 'GET', credentials: 'omit' }, LLM_MODELS_TIMEOUT_MS).then(function (res) {
+function readKeys() {
+  return new Promise(function (resolve) {
+    var area = localArea();
+    if (!area) { resolve({}); return; }
+    try {
+      area.get(KEYS_STORAGE, function (res) {
+        var c = getChrome();
+        if (c.runtime && c.runtime.lastError) { resolve({}); return; }
+        var map = res && res[KEYS_STORAGE];
+        resolve(map && typeof map === 'object' ? map : {});
+      });
+    } catch (e) { resolve({}); }
+  });
+}
+
+function writeKeys(map) {
+  return new Promise(function (resolve, reject) {
+    var area = localArea();
+    if (!area) { reject(new Error('No se puede guardar la clave: el almacenamiento del navegador no está disponible.')); return; }
+    try {
+      var obj = {};
+      obj[KEYS_STORAGE] = map;
+      area.set(obj, function () {
+        var c = getChrome();
+        if (c.runtime && c.runtime.lastError) { reject(new Error('No se ha podido guardar la clave.')); return; }
+        resolve();
+      });
+    } catch (e) { reject(new Error('No se ha podido guardar la clave.')); }
+  });
+}
+
+function originOf(base) {
+  try { return new URL(base).origin; } catch (e) { return ''; }
+}
+
+// Dirección efectiva del servicio. En los servicios con dirección fija se ignora la
+// que mande la página (así una clave nunca se envía a otro servidor); en los locales
+// solo valen tu ordenador o tu red.
+function providerBase(prov, raw) {
+  var base;
+  if (prov.editableUrl) {
+    if (!common.clean(raw) && !prov.baseUrl) return '';
+    base = normalizeBaseUrl(raw, prov.baseUrl);
+  } else {
+    base = prov.baseUrl;
+  }
+  if (!base || !common.isAllowedBaseUrl(base)) return '';
+  if (prov.local && !common.isPrivateHost(new URL(base).hostname)) return '';
+  return base;
+}
+
+function usesKey(prov) { return !!(prov.needsKey || prov.keyOptional); }
+
+// state: 'none' | 'saved' | 'other-server' (guardada para otra dirección).
+function keyStatus(prov, base) {
+  return readKeys().then(function (map) {
+    var e = map[prov.id];
+    if (!e || !e.key) return { state: 'none', key: '' };
+    if (e.origin !== originOf(base)) return { state: 'other-server', key: '' };
+    return { state: 'saved', key: String(e.key) };
+  });
+}
+
+function isValidKey(k) { return /^[\x21-\x7e]{8,512}$/.test(k); }
+
+function handleAiKey(msg, sendResponse) {
+  var prov = common.getProvider(msg.provider);
+  if (!usesKey(prov)) { sendResponse({ ok: false, error: prov.name + ' no usa clave de API.' }); return true; }
+  var base = providerBase(prov, msg.baseUrl);
+  if (!base) { sendResponse({ ok: false, error: BAD_URL_ERROR }); return true; }
+  var action = msg.action;
+  if (action === 'status') {
+    keyStatus(prov, base).then(function (ks) { sendResponse({ ok: true, state: ks.state }); });
+    return true;
+  }
+  if (action === 'clear') {
+    readKeys().then(function (map) {
+      delete map[prov.id];
+      return writeKeys(map);
+    }).then(function () { sendResponse({ ok: true, state: 'none' }); },
+      function (err) { sendResponse({ ok: false, error: err.message }); });
+    return true;
+  }
+  if (action === 'set') {
+    var key = String(msg.key == null ? '' : msg.key).trim();
+    if (!isValidKey(key)) {
+      sendResponse({ ok: false, error: 'La clave no parece válida. Cópiala entera, sin espacios.' });
+      return true;
+    }
+    readKeys().then(function (map) {
+      map[prov.id] = { key: key, origin: originOf(base) };
+      return writeKeys(map);
+    }).then(function () { sendResponse({ ok: true, state: 'saved' }); },
+      function (err) { sendResponse({ ok: false, error: err.message }); });
+    return true;
+  }
+  sendResponse({ ok: false, error: 'Acción desconocida.' });
+  return true;
+}
+
+/* --- Peticiones al servicio de IA --------------------------------------- */
+
+var BAD_URL_ERROR = 'La dirección del servidor no es válida. Usa https:// (o http:// solo en tu ordenador o tu red local, p. ej. http://127.0.0.1:1234/v1).';
+
+function authHeaders(prov, key) {
+  var h = {};
+  if (prov.format === 'anthropic') {
+    h['x-api-key'] = key;
+    h['anthropic-version'] = ANTHROPIC_VERSION;
+    // Obligatoria para llamar a la API de Anthropic desde un navegador.
+    h['anthropic-dangerous-direct-browser-access'] = 'true';
+  } else if (key) {
+    h['Authorization'] = 'Bearer ' + key;
+  }
+  return h;
+}
+
+function connErrorMessage(prov, baseUrl, err) {
+  var m = String((err && err.message) || err || '');
+  if (m === 'timeout') return prov.name + ' no ha respondido a tiempo' + (prov.local ? ' (' + baseUrl + ')' : '') + '.';
+  // Errores del propio servicio (HTTP 4xx/5xx): se muestra su mensaje tal cual.
+  if (/ha respondido \d+|\(\d{3}\)|ha limitado|ha denegado|ha rechazado|no es válida/.test(m)) return m;
+  if (!prov.local && prov.id !== 'custom') return 'No se ha podido conectar con ' + prov.name + '. Comprueba tu conexión a internet.';
+  var start = prov.id === 'lmstudio' ? ' y que has pulsado Start Server (pestaña Developer)'
+    : prov.id === 'ollama' ? ' (ejecuta «ollama serve»)' : ' y que el servidor está encendido';
+  return 'No se puede conectar con ' + prov.name + ' en ' + baseUrl + '. Comprueba que está abierto' + start + '.';
+}
+
+function httpErrorMessage(prov, status, detail) {
+  detail = String(detail || '');
+  if (status === 401) return 'La clave de API de ' + prov.name + ' no es válida (401).';
+  if (status === 403) {
+    if (prov.id === 'ollama') return 'Ollama ha rechazado la conexión (403). Arráncalo con la variable OLLAMA_ORIGINS=chrome-extension://* y vuelve a probar (ver README).';
+    return prov.name + ' ha denegado el acceso (403)' + (detail ? ': ' + detail : '') + '. Comprueba la clave y sus permisos.';
+  }
+  if (status === 429) return prov.name + ' ha limitado las peticiones o te falta saldo (429)' + (detail ? ': ' + detail : '') + '.';
+  return prov.name + ' (' + status + ')' + (detail ? ': ' + detail : '');
+}
+
+function errorDetail(json, txt) {
+  var detail = json && json.error ? (typeof json.error === 'string' ? json.error : (json.error.message || '')) : '';
+  if (!detail) detail = String(txt || '').replace(/\s+/g, ' ').trim().slice(0, 240);
+  return detail;
+}
+
+function listModels(prov, baseUrl, key) {
+  var url = baseUrl + '/models' + (prov.format === 'anthropic' ? '?limit=100' : '');
+  return fetchWithTimeout(url, { method: 'GET', credentials: 'omit', headers: authHeaders(prov, key) }, LLM_MODELS_TIMEOUT_MS).then(function (res) {
     return res.text().then(function (txt) {
       var json = null;
       try { json = txt ? JSON.parse(txt) : null; } catch (e) { json = null; }
-      if (!res.ok || !json || !Array.isArray(json.data)) {
-        throw new Error('LM Studio ha respondido ' + res.status + ' al listar los modelos.');
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403 || res.status === 429) throw new Error(httpErrorMessage(prov, res.status, res.status === 401 ? '' : errorDetail(json, '')));
+        throw new Error(prov.name + ' ha respondido ' + res.status + ' al listar los modelos.');
       }
-      var models = json.data.map(function (m) { return { id: String((m && m.id) || ''), type: '' }; }).filter(function (m) { return m.id; });
+      if (!json || !Array.isArray(json.data)) {
+        throw new Error(prov.name + ' ha respondido ' + res.status + ' al listar los modelos.');
+      }
+      var models = json.data.map(function (m) {
+        var id = String((m && m.id) || '');
+        if (prov.modelPrefix && id.indexOf(prov.modelPrefix) === 0) id = id.slice(prov.modelPrefix.length);
+        return { id: id, type: '' };
+      }).filter(function (m) { return m.id; });
+      if (prov.id !== 'lmstudio') return models;
       // La API nativa de LM Studio añade el tipo de modelo (vlm = visión). Es opcional.
       var origin = baseUrl.replace(/\/v1$/i, '');
       return fetchWithTimeout(origin + '/api/v0/models', { method: 'GET', credentials: 'omit' }, LLM_NATIVE_MODELS_TIMEOUT_MS).then(function (r2) {
@@ -240,61 +403,120 @@ function listModels(baseUrl) {
   });
 }
 
-function chatCompletion(baseUrl, model, body) {
-  var payload = Object.assign({}, body && typeof body === 'object' ? body : {}, { model: model, stream: false });
-  return fetchWithTimeout(baseUrl + '/chat/completions', {
+// La página manda el cuerpo en formato OpenAI (mensajes con partes de texto e
+// imagen). Cada servicio recibe el suyo.
+function adaptOpenAiBody(prov, model, body) {
+  var p = Object.assign({}, body && typeof body === 'object' ? body : {}, { model: model, stream: false });
+  if (prov.id === 'openai') {
+    // Los modelos actuales de OpenAI usan max_completion_tokens, y los de razonamiento
+    // (o-series, gpt-5) no admiten temperature.
+    if (p.max_tokens != null) { p.max_completion_tokens = p.max_tokens; delete p.max_tokens; }
+    if (/^(o\d|gpt-5)/i.test(model)) delete p.temperature;
+  }
+  return p;
+}
+
+function toAnthropicBody(model, body) {
+  body = body && typeof body === 'object' ? body : {};
+  var system = [];
+  var messages = [];
+  (body.messages || []).forEach(function (m) {
+    if (!m) return;
+    var parts = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (Array.isArray(m.content) ? m.content : []);
+    if (m.role === 'system') {
+      parts.forEach(function (p) { if (p && p.type === 'text' && p.text) system.push(String(p.text)); });
+      return;
+    }
+    var images = [];
+    var texts = [];
+    parts.forEach(function (p) {
+      if (!p) return;
+      if (p.type === 'text') {
+        if (p.text) texts.push({ type: 'text', text: String(p.text) });
+      } else if (p.type === 'image_url' && p.image_url && typeof p.image_url.url === 'string') {
+        var mm = p.image_url.url.match(/^data:(image\/(?:jpeg|png|gif|webp));base64,(.+)$/i);
+        if (mm) images.push({ type: 'image', source: { type: 'base64', media_type: mm[1].toLowerCase(), data: mm[2] } });
+      }
+    });
+    // Claude rinde mejor con las imágenes antes del texto.
+    var blocks = images.concat(texts);
+    if (blocks.length) messages.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: blocks });
+  });
+  var out = { model: model, max_tokens: Number(body.max_tokens) || 1600, messages: messages };
+  if (system.length) out.system = system.join('\n\n');
+  return out;
+}
+
+function flattenText(content) {
+  if (Array.isArray(content)) return content.map(function (p) { return typeof p === 'string' ? p : ((p && p.text) || ''); }).join('');
+  return String(content == null ? '' : content);
+}
+
+function chatCompletion(prov, baseUrl, model, body, key) {
+  var anthropic = prov.format === 'anthropic';
+  var payload = anthropic ? toAnthropicBody(model, body) : adaptOpenAiBody(prov, model, body);
+  var headers = Object.assign({ 'Content-Type': 'application/json' }, authHeaders(prov, key));
+  return fetchWithTimeout(baseUrl + (anthropic ? '/messages' : '/chat/completions'), {
     method: 'POST',
     credentials: 'omit',
-    headers: { 'Content-Type': 'application/json' },
+    headers: headers,
     body: JSON.stringify(payload)
   }, LLM_CHAT_TIMEOUT_MS).then(function (res) {
     return res.text().then(function (txt) {
       var json = null;
       try { json = txt ? JSON.parse(txt) : null; } catch (e) { json = null; }
       if (!res.ok) {
-        var detail = json && json.error ? (typeof json.error === 'string' ? json.error : (json.error.message || '')) : '';
-        if (!detail) detail = String(txt || '').replace(/\s+/g, ' ').trim().slice(0, 240);
-        return { ok: false, status: res.status, error: 'LM Studio (' + res.status + ')' + (detail ? ': ' + detail : '') };
+        return { ok: false, status: res.status, error: httpErrorMessage(prov, res.status, res.status === 401 ? '' : errorDetail(json, txt)) };
       }
-      var choice = (json && json.choices && json.choices[0]) || {};
-      var msg = choice.message || null;
-      var content = msg ? msg.content : '';
-      if (Array.isArray(content)) content = content.map(function (p) { return typeof p === 'string' ? p : ((p && p.text) || ''); }).join('');
-      content = String(content == null ? '' : content);
-      // Algunos modelos con razonamiento (p. ej. Qwen 3.x servido por LM Studio) dejan la
-      // respuesta en reasoning_content y content vacío, sobre todo con response_format.
-      if (!content.trim() && msg) {
-        var alt = msg.reasoning_content != null ? msg.reasoning_content : msg.reasoning;
-        if (Array.isArray(alt)) alt = alt.map(function (p) { return typeof p === 'string' ? p : ((p && p.text) || ''); }).join('');
-        if (alt && String(alt).trim()) content = String(alt);
+      var content;
+      var truncated;
+      if (anthropic) {
+        content = ((json && json.content) || []).filter(function (b) { return b && b.type === 'text'; }).map(function (b) { return b.text || ''; }).join('');
+        truncated = !!(json && json.stop_reason === 'max_tokens');
+      } else {
+        var choice = (json && json.choices && json.choices[0]) || {};
+        var msg = choice.message || null;
+        content = flattenText(msg ? msg.content : '');
+        // Algunos modelos con razonamiento (p. ej. Qwen 3.x servido por LM Studio) dejan la
+        // respuesta en reasoning_content y content vacío, sobre todo con response_format.
+        if (!content.trim() && msg) {
+          var alt = msg.reasoning_content != null ? msg.reasoning_content : msg.reasoning;
+          alt = flattenText(alt);
+          if (alt.trim()) content = alt;
+        }
+        truncated = choice.finish_reason === 'length';
       }
       if (!content.trim()) {
-        if (choice.finish_reason === 'length') {
-          return { ok: false, status: res.status, error: 'El modelo agotó el límite de tokens antes de responder (¿está razonando demasiado?). Prueba con otro modelo con visión o desactiva el razonamiento en LM Studio.' };
+        if (truncated) {
+          return { ok: false, status: res.status, error: 'El modelo agotó el límite de tokens antes de responder (¿está razonando demasiado?). Prueba con otro modelo con visión o desactiva su razonamiento.' };
         }
         return { ok: false, status: res.status, error: 'El modelo no ha devuelto texto. Prueba con otro modelo con visión.' };
       }
       return { ok: true, content: content, model: (json && json.model) || model };
     });
   }, function (err) {
-    return { ok: false, status: 0, error: connErrorMessage(baseUrl, err) };
+    return { ok: false, status: 0, error: connErrorMessage(prov, baseUrl, err) };
   });
 }
 
-// Permisos de host que necesita la IA local: hablar con LM Studio en local y leer
-// las fotos del anuncio desde el CDN de Vinted. Chrome puede "retenerlos" al
-// actualizar una extensión descomprimida que añade permisos nuevos; en ese caso
-// hay que pedirlos con chrome.permissions.request desde una página de la extensión
-// (grant.html) y un clic del usuario.
+// Permisos de host. Los de tu ordenador y el CDN de Vinted van en el manifiesto; los
+// de un servicio en la nube se piden al usarlo (chrome.permissions.request desde
+// grant.html, con un clic). Chrome también puede «retener» los del manifiesto al
+// actualizar una extensión descomprimida.
 var HOST_PERMISSION_ORIGINS = common.HOST_PERMISSION_ORIGINS;
-var NEEDS_PERMISSION_ERROR = 'Chrome ha retenido el permiso de conexión con LM Studio y con las fotos de Vinted. Concede el permiso para continuar.';
+var NEEDS_PERMISSION_ERROR = 'Chrome ha retenido el permiso de conexión con tu IA local y con las fotos de Vinted. Concede el permiso para continuar.';
 
-function hostPermissionsGranted() {
+function permissionError(origin) {
+  if (!origin || HOST_PERMISSION_ORIGINS.indexOf(origin) !== -1) return NEEDS_PERMISSION_ERROR;
+  return 'Chrome necesita tu permiso para conectar con ' + origin.replace(/^https?:\/\//, '').replace(/\/\*$/, '') + '.';
+}
+
+function hostPermissionsGranted(origins) {
   return new Promise(function (resolve) {
     var c = getChrome();
     if (!c || !c.permissions || typeof c.permissions.contains !== 'function') { resolve(true); return; }
     try {
-      c.permissions.contains({ origins: HOST_PERMISSION_ORIGINS }, function (ok) {
+      c.permissions.contains({ origins: origins || HOST_PERMISSION_ORIGINS }, function (ok) {
         if (c.runtime && c.runtime.lastError) { resolve(true); return; }
         resolve(!!ok);
       });
@@ -302,12 +524,13 @@ function hostPermissionsGranted() {
   });
 }
 
-function openGrantPage() {
+function openGrantPage(origin) {
   return new Promise(function (resolve) {
     var c = getChrome();
     if (!c || !c.tabs || typeof c.tabs.create !== 'function' || !c.runtime || typeof c.runtime.getURL !== 'function') { resolve(false); return; }
     try {
-      c.tabs.create({ url: c.runtime.getURL('grant.html'), active: true }, function (tab) {
+      var url = c.runtime.getURL('grant.html') + (common.isOriginPattern(origin) ? '?origin=' + encodeURIComponent(origin) : '');
+      c.tabs.create({ url: url, active: true }, function (tab) {
         if (c.runtime.lastError) { resolve(false); return; }
         resolve(!!tab);
       });
@@ -316,34 +539,49 @@ function openGrantPage() {
 }
 
 function handleLlm(msg, sendResponse) {
-  var base = normalizeBaseUrl(msg.baseUrl);
-  if (!base || !isLocalBaseUrl(base)) {
-    sendResponse({ ok: false, error: 'Solo se permite un servidor local: http://localhost o http://127.0.0.1 (p. ej. http://127.0.0.1:1234/v1).' });
+  var prov = common.getProvider(msg.provider);
+  var base = providerBase(prov, msg.baseUrl);
+  if (!base) {
+    sendResponse({ ok: false, error: prov.local
+      ? 'Este servicio solo funciona en tu ordenador o tu red local: http://localhost o http://127.0.0.1 (p. ej. http://127.0.0.1:1234/v1).'
+      : BAD_URL_ERROR });
     return true;
   }
   if (msg.action !== 'models' && msg.action !== 'chat') {
     sendResponse({ ok: false, error: 'Acción desconocida.' });
     return true;
   }
-  hostPermissionsGranted().then(function (granted) {
+  var model = String(msg.model == null ? '' : msg.model).trim();
+  if (msg.action === 'chat') {
+    if (!model) { sendResponse({ ok: false, error: 'Falta el modelo.' }); return true; }
+    if (!msg.body || typeof msg.body !== 'object') { sendResponse({ ok: false, error: 'Petición inválida.' }); return true; }
+  }
+  var pattern = common.originPattern(base);
+  hostPermissionsGranted([pattern]).then(function (granted) {
     if (!granted) {
       // Sin el permiso de host, el fetch haría CORS y fallaría con "Failed to fetch":
       // es mejor decir exactamente que falta por conceder el permiso.
-      sendResponse({ ok: false, code: 'needs-permission', error: NEEDS_PERMISSION_ERROR });
+      sendResponse({ ok: false, code: 'needs-permission', origin: pattern, error: permissionError(pattern) });
       return;
     }
-    if (msg.action === 'models') {
-      listModels(base).then(function (models) {
-        sendResponse({ ok: true, models: models, baseUrl: base });
-      }, function (err) {
-        sendResponse({ ok: false, error: connErrorMessage(base, err), baseUrl: base });
-      });
-      return;
-    }
-    var model = String(msg.model == null ? '' : msg.model).trim();
-    if (!model) { sendResponse({ ok: false, error: 'Falta el modelo.' }); return; }
-    if (!msg.body || typeof msg.body !== 'object') { sendResponse({ ok: false, error: 'Petición inválida.' }); return; }
-    chatCompletion(base, model, msg.body).then(function (out) { sendResponse(out); });
+    return (usesKey(prov) ? keyStatus(prov, base) : Promise.resolve({ state: 'none', key: '' })).then(function (ks) {
+      if (usesKey(prov) && ks.state === 'other-server') {
+        sendResponse({ ok: false, code: 'key-other-server', error: 'La clave guardada es de otro servidor. Vuelve a pegarla en «Ajustes de IA».' });
+        return;
+      }
+      if (prov.needsKey && ks.state !== 'saved') {
+        sendResponse({ ok: false, code: 'no-key', error: 'Falta la clave de API de ' + prov.name + '. Pégala en «Ajustes de IA».' });
+        return;
+      }
+      if (msg.action === 'models') {
+        return listModels(prov, base, ks.key).then(function (models) {
+          sendResponse({ ok: true, models: models, baseUrl: base });
+        }, function (err) {
+          sendResponse({ ok: false, error: connErrorMessage(prov, base, err), baseUrl: base });
+        });
+      }
+      return chatCompletion(prov, base, model, msg.body, ks.key).then(function (out) { sendResponse(out); });
+    });
   });
   return true;
 }
@@ -430,13 +668,17 @@ function handleMessage(msg, sender, sendResponse) {
   }
 
   if (msg.type === 'va:permission-status') {
-    hostPermissionsGranted().then(function (granted) { sendResponse({ granted: granted }); });
+    hostPermissionsGranted(common.isOriginPattern(msg.origin) ? [msg.origin] : undefined).then(function (granted) { sendResponse({ granted: granted }); });
     return true;
   }
 
   if (msg.type === 'va:open-grant') {
-    openGrantPage().then(function (ok) { sendResponse({ ok: ok }); });
+    openGrantPage(msg.origin).then(function (ok) { sendResponse({ ok: ok }); });
     return true;
+  }
+
+  if (msg.type === 'va:ai-key') {
+    return handleAiKey(msg, sendResponse);
   }
 }
 
@@ -467,6 +709,9 @@ if (typeof module !== 'undefined' && module.exports) {
     isAllowedImageUrl: isAllowedImageUrl,
     HOST_PERMISSION_ORIGINS: HOST_PERMISSION_ORIGINS,
     hostPermissionsGranted: hostPermissionsGranted,
-    openGrantPage: openGrantPage
+    openGrantPage: openGrantPage,
+    providerBase: providerBase,
+    toAnthropicBody: toAnthropicBody,
+    adaptOpenAiBody: adaptOpenAiBody
   };
 }

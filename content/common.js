@@ -13,6 +13,30 @@
   'use strict';
 
   var DEFAULT_BASE_URL = 'http://127.0.0.1:1234/v1';
+  // Servicios de IA admitidos. Todos hablan una de dos «lenguas»: la API de chat
+  // compatible con OpenAI (LM Studio, Ollama, vLLM, OpenAI, Gemini, OpenRouter y la
+  // mayoría de servicios) o la API de mensajes de Anthropic (Claude).
+  //  - local: corre en tu ordenador o tu red; no necesita internet ni consentimiento.
+  //  - editableUrl: la dirección se puede cambiar (puerto, servidor propio…). En los
+  //    demás está fija, para que una clave nunca se envíe a otro servidor.
+  //  - needsKey / keyOptional: pide clave de API (se guarda solo en este navegador).
+  var AI_PROVIDERS = [
+    { id: 'lmstudio', name: 'LM Studio', group: 'local', local: true, format: 'openai', baseUrl: 'http://127.0.0.1:1234/v1', editableUrl: true, needsKey: false, keyOptional: false, model: '' },
+    { id: 'ollama', name: 'Ollama', group: 'local', local: true, format: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', editableUrl: true, needsKey: false, keyOptional: false, model: '' },
+    { id: 'vllm', name: 'vLLM', group: 'local', local: true, format: 'openai', baseUrl: 'http://127.0.0.1:8000/v1', editableUrl: true, needsKey: false, keyOptional: true, model: '' },
+    { id: 'openai', name: 'OpenAI', group: 'cloud', local: false, format: 'openai', baseUrl: 'https://api.openai.com/v1', editableUrl: false, needsKey: true, keyOptional: false, model: 'gpt-4o-mini', keyHost: 'platform.openai.com' },
+    { id: 'gemini', name: 'Google Gemini', group: 'cloud', local: false, format: 'openai', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', editableUrl: false, needsKey: true, keyOptional: false, model: 'gemini-2.5-flash', keyHost: 'aistudio.google.com', modelPrefix: 'models/' },
+    { id: 'claude', name: 'Claude (Anthropic)', group: 'cloud', local: false, format: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', editableUrl: false, needsKey: true, keyOptional: false, model: 'claude-haiku-5-5', keyHost: 'console.anthropic.com' },
+    { id: 'openrouter', name: 'OpenRouter', group: 'cloud', local: false, format: 'openai', baseUrl: 'https://openrouter.ai/api/v1', editableUrl: false, needsKey: true, keyOptional: false, model: '', keyHost: 'openrouter.ai' },
+    { id: 'custom', name: 'tu servicio de IA', menu: 'Otro (compatible con OpenAI)', group: 'other', local: false, format: 'openai', baseUrl: '', editableUrl: true, needsKey: false, keyOptional: true, model: '' }
+  ];
+
+  function getProvider(id) {
+    var wanted = String(id == null ? '' : id);
+    for (var i = 0; i < AI_PROVIDERS.length; i++) if (AI_PROVIDERS[i].id === wanted) return AI_PROVIDERS[i];
+    return AI_PROVIDERS[0];
+  }
+
   // Únicos orígenes que necesita la extensión (IA local y fotos del CDN de Vinted).
   var HOST_PERMISSION_ORIGINS = ['http://localhost/*', 'http://127.0.0.1/*', 'https://*.vinted.net/*'];
 
@@ -176,6 +200,37 @@
     return t.replace(/(^|[.!?]\s+)([a-z\u00e0-\u00ff])/g, function (m, a, b) { return a + b.toUpperCase(); });
   }
 
+  // El fondo o la superficie donde está la prenda en la foto no es información del
+  // artículo («doblado sobre una superficie con estampado floral»). Si el modelo lo
+  // cuela, se quita esa parte de la frase; si la frase queda vacía, se elimina.
+  var PLACE_NOUN = '(?:superficie|fondo|cama|colcha|s[a\u00e1]bana|manta|mesa|suelo|alfombra|sof[a\u00e1]|percha|perchero|pared|encimera)';
+  var PLACEMENT_RE = new RegExp(
+    '(?:,\\s*|\\s+y\\s+|\\s+)?(?:que\\s+)?(?:se\\s+(?:encuentra|ve|muestra)\\s+|est[a\u00e1]\\s+|aparece\\s+)?' +
+    '(?:(?:doblad|colgad|apoyad|puest|colocad|extendid|tumbad|sujet)[oa]s?\\s+)?' +
+    '(?:sobre|en|encima de|junto a|contra)\\s+(?:un|una|el|la|unos|unas)?\\s*(?:\\w+\\s+){0,2}?' + PLACE_NOUN + '\\b[^.,;!?]*|' +
+    '(?:,\\s*|\\s+)(?:con\\s+)?(?:un\\s+|el\\s+)?fondo\\s+[^.,;!?]*', 'gi');
+  var GENERIC_SUBJECT_RE = /^(?:el|la)\s+(?:art[i\u00ed]culo|prenda|pieza|producto)\s*[.!?]?$/i;
+
+  function stripPhotoContext(text) {
+    var t = clean(text);
+    if (!t) return t;
+    PLACEMENT_RE.lastIndex = 0;
+    if (!PLACEMENT_RE.test(t)) return t;       // lo normal: no se toca ni un carácter
+    var sentences = t.match(/[^.!?\u2026]+(?:[.!?\u2026]+\s*|$)/g) || [t];
+    var out = [];
+    sentences.forEach(function (sentence) {
+      PLACEMENT_RE.lastIndex = 0;
+      if (!PLACEMENT_RE.test(sentence)) { out.push(sentence); return; }
+      var tail = (sentence.match(/[.!?\u2026]+\s*$/) || [''])[0];
+      var body = clean(sentence.replace(/[.!?\u2026]+\s*$/, ''));
+      PLACEMENT_RE.lastIndex = 0;
+      var kept = clean(body.replace(PLACEMENT_RE, '').replace(/,\s*(y|e|o)\s+/gi, ' $1 ').replace(/\s+,/g, ','));
+      if (!kept || kept.split(/\s+/).length < 3 || GENERIC_SUBJECT_RE.test(kept + '.')) return;
+      out.push(kept + (tail.trim() || '.') + ' ');
+    });
+    return clean(out.join(''));
+  }
+
   // Quita del texto de la IA las valoraciones positivas que el vendedor no escribió.
   // Si una frase mezcla datos y la valoración («No tiene etiqueta, pero parece en buen
   // estado»), solo se elimina la parte con la valoración y se conserva el resto.
@@ -250,7 +305,12 @@
   function resolveBaseUrl(raw, defaultUrl) {
     var s = clean(raw);
     if (!s) s = defaultUrl || DEFAULT_BASE_URL;
-    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'http://' + s;
+    // Sin esquema: http para tu ordenador o tu red, https para cualquier otro servidor.
+    if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) {
+      var probe;
+      try { probe = new URL('http://' + s); } catch (e) { return ''; }
+      s = (isPrivateHost(probe.hostname) ? 'http://' : 'https://') + s;
+    }
     var u;
     try { u = new URL(s); } catch (e) { return ''; }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
@@ -258,6 +318,48 @@
     var path = u.pathname.replace(/\/+$/, '');
     if (!path) path = '/v1';
     return u.origin + path;
+  }
+
+  // Tu ordenador o tu red local (nunca internet): localhost, 127.x, ::1, 10.x,
+  // 192.168.x, 172.16-31.x, 169.254.x y nombres .local.
+  function isPrivateHost(hostname) {
+    var h = String(hostname == null ? '' : hostname).toLowerCase().replace(/^\[|\]$/g, '');
+    if (!h) return false;
+    if (h === 'localhost' || h === '::1' || /\.local$/.test(h) || /\.localhost$/.test(h)) return true;
+    var m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return false;
+    var a = +m[1], b = +m[2];
+    if ([a, b, +m[3], +m[4]].some(function (n) { return n > 255; })) return false;
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+  }
+
+  function parseUrl(raw) {
+    try { return new URL(String(raw == null ? '' : raw)); } catch (e) { return null; }
+  }
+
+  // Dirección admitida: sin credenciales y con https; http solo en tu ordenador o tu red.
+  function isAllowedBaseUrl(raw) {
+    var u = parseUrl(raw);
+    if (!u || u.username || u.password) return false;
+    if (u.protocol === 'https:') return true;
+    return u.protocol === 'http:' && isPrivateHost(u.hostname);
+  }
+
+  // Servidor fuera de tu ordenador y de tu red: las fotos y el texto saldrán a internet.
+  function isCloudBaseUrl(raw) {
+    var u = parseUrl(raw);
+    return !!u && !isPrivateHost(u.hostname);
+  }
+
+  // Patrón de permiso de Chrome para esa dirección (el puerto no cuenta).
+  function originPattern(raw) {
+    var u = parseUrl(raw);
+    if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return '';
+    return u.protocol + '//' + u.hostname + '/*';
+  }
+
+  function isOriginPattern(raw) {
+    return /^https?:\/\/[a-z0-9.-]+\/\*$/i.test(String(raw == null ? '' : raw));
   }
 
   // Solo se admite http sin credenciales en localhost o 127.0.0.1.
@@ -305,6 +407,13 @@
   return {
     DEFAULT_BASE_URL: DEFAULT_BASE_URL,
     HOST_PERMISSION_ORIGINS: HOST_PERMISSION_ORIGINS,
+    AI_PROVIDERS: AI_PROVIDERS,
+    getProvider: getProvider,
+    isPrivateHost: isPrivateHost,
+    isAllowedBaseUrl: isAllowedBaseUrl,
+    isCloudBaseUrl: isCloudBaseUrl,
+    originPattern: originPattern,
+    isOriginPattern: isOriginPattern,
     clean: clean,
     norm: norm,
     cap: cap,
@@ -318,6 +427,7 @@
     keepSentences: keepSentences,
     stripUnsupportedClaims: stripUnsupportedClaims,
     stripThirdPerson: stripThirdPerson,
+    stripPhotoContext: stripPhotoContext,
     isPlausibleSize: isPlausibleSize,
     isNeutralSize: isNeutralSize,
     sizeOf: sizeOf,

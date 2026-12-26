@@ -1,7 +1,9 @@
-// Asistente Vinted — IA local opcional (LM Studio, API compatible con OpenAI)
-// Las peticiones las hace el service worker (background.js) porque una página https
-// no puede llamar a http://localhost por mixed-content/CORS. Aquí se preparan las
-// fotos, el prompt y el parseo de la respuesta. Sin servicios externos ni claves.
+// Asistente Vinted — IA opcional con el servicio que elijas: en tu ordenador (LM Studio,
+// Ollama, vLLM…) o en la nube con tu propia clave (OpenAI, Gemini, Claude, OpenRouter u
+// otro compatible con OpenAI). Las peticiones las hace el service worker (background.js)
+// porque una página https no puede llamar a http://localhost ni a otros servidores por
+// mixed-content/CORS, y ahí se guardan las claves: este archivo nunca las ve. Aquí se
+// preparan las fotos, el prompt y el parseo de la respuesta.
 (function (root) {
   'use strict';
 
@@ -26,7 +28,7 @@
     'Eres un asistente que describe artículos de segunda mano a partir de lo que se ve en sus fotos y de los datos del anuncio.',
     '',
     'Reglas obligatorias:',
-    '1. Describe solo lo que se aprecie con claridad en las fotos. Puedes reformular datos que ya estén en el título o en la descripción actual del anuncio, pero no añadas nada que no aparezca en las fotos ni en esos datos. No inventes marca, talla, modelo, medidas, precio, año ni características.',
+    '1. Describe solo lo que se aprecie con claridad en las fotos. Puedes reformular datos que ya estén en el título o en la descripción actual del anuncio, pero no añadas nada que no aparezca en las fotos ni en esos datos. No inventes marca, talla, modelo, medidas, precio, año ni características. Describe SOLO el artículo que se vende: ignora y NUNCA menciones el fondo, la superficie o el lugar donde está (cama, suelo, mesa, percha, alfombra, tela estampada de fondo), la iluminación, cómo está colocado para la foto ni objetos que no se venden.',
     '2. Los datos del formulario son solo contexto para interpretar las fotos: no los presentes como vistos si no aparecen en las fotos.',
     '3. Si algo no se distingue o no estás seguro, déjalo vacío ("" o []) y baja la confianza. Es mejor decir menos que inventar.',
     '4. No uses lenguaje publicitario ni valoraciones ("ideal", "perfecto", "práctica y versátil", "gran oportunidad"). Redacta SIEMPRE en primera persona (como lo escribiría quien vende: "Tiene cintura elástica. Talla M. Sin uso.") o de forma directa e impersonal sobre el artículo; NUNCA hables del vendedor en tercera persona ("el vendedor estima/afirma/indica que…", "según el vendedor", "la vendedora…") ni atribuyas los datos a nadie: afirma los hechos directamente.',
@@ -37,9 +39,9 @@
     '- color: color o colores que se ven claramente.',
     '- material: solo si se distingue a simple vista (p. ej. "lona", "cuero", "metal"); si no, "".',
     '- estado: solo si se aprecia claramente (p. ej. "parece nuevo", "con signos de uso"); si no, "".',
-    '- detalles: hasta 5 rasgos (visibles en las fotos o recogidos del texto anterior: cremalleras, bolsillos, estampados, defectos, marcas de uso...), en frases cortas.',
+    '- detalles: hasta 5 rasgos del artículo (visibles en las fotos o recogidos del texto anterior: cremalleras, bolsillos, estampados, defectos, marcas de uso...), en frases cortas; nada sobre el fondo ni sobre dónde está colocado.',
     '- palabras_clave: hasta 5 palabras o expresiones cortas útiles para buscar el artículo.',
-    '- resumen: descripción nueva y cohesionada (1 a 4 frases, máximo 420 caracteres) que MEZCLE lo que se ve en las fotos con TODA la información útil del TEXTO ANTERIOR y del título (sin perder ningún dato concreto ni defecto), sin repetir la marca, el color, la talla ni el estado (ya van en su propia ficha), sin hashtags, sin precio y sin lenguaje publicitario.',
+    '- resumen: descripción nueva y cohesionada (1 a 4 frases, máximo 420 caracteres) que MEZCLE lo que se ve en las fotos con TODA la información útil del TEXTO ANTERIOR y del título (sin perder ningún dato concreto ni defecto), sin repetir la marca, el color, la talla ni el estado (ya van en su propia ficha), sin hashtags, sin precio y sin lenguaje publicitario. Redáctalo con un tono cuidado y de moda, algo femenino, como lo haría una estilista pero sin florituras: usa vocabulario sencillo de prenda y complemento (corte, caída, silueta, cintura, largo, tejido, estampado, cierre, detalle) para decir cómo es, solo con lo que se ve y sin exagerar. Si la categoría es de hombre o de niños, usa un tono neutro.',
     '- confianza: "alta" si las fotos son claras y se ve bien el artículo; "media" si hay dudas; "baja" si apenas se aprecia.'
   ].join('\n');
 
@@ -47,7 +49,7 @@
     'You are an assistant that describes second-hand items from what is visible in their photos and the listing data.',
     '',
     'Mandatory rules:',
-    '1. Describe only what is clearly visible in the photos. You may rephrase information already present in the listing title or current description, but do not add anything that is not in the photos or in that data. Do not invent brand, size, model, measurements, price, year or features.',
+    '1. Describe only what is clearly visible in the photos. You may rephrase information already present in the listing title or current description, but do not add anything that is not in the photos or in that data. Do not invent brand, size, model, measurements, price, year or features. Describe ONLY the item being sold: ignore and NEVER mention the background, the surface or place it is on (bed, floor, table, hanger, rug, patterned fabric behind it), the lighting, how it is laid out for the photo or objects that are not for sale.',
     '2. The form data is only context to interpret the photos: do not present it as seen unless it appears in the photos.',
     '3. If something is not distinguishable or you are unsure, leave it empty ("" or []) and lower the confidence. Better to say less than to invent.',
     '4. Do not use marketing language or praise ("ideal", "perfect", "practical and versatile", "great deal"). ALWAYS write in the first person (as the person selling would: "It has an elastic waist. Size M. Never worn.") or directly and impersonally about the item; NEVER refer to the seller in the third person ("the seller estimates/states/says that…", "according to the seller", "the owner…") nor attribute facts to anyone: state them directly.',
@@ -58,9 +60,9 @@
     '- color: colour(s) clearly visible.',
     '- material: only if distinguishable at a glance (e.g. "canvas", "leather", "metal"); otherwise "".',
     '- estado: only if clearly visible (e.g. "looks new", "signs of wear"); otherwise "".',
-    '- detalles: up to 5 features (visible in the photos or taken from the previous text: zippers, pockets, prints, defects, signs of wear...), in short phrases.',
+    '- detalles: up to 5 features (visible in the photos or taken from the previous text: zippers, pockets, prints, defects, signs of wear...), in short phrases; nothing about the background or where it is placed.',
     '- palabras_clave: up to 5 short words or phrases useful to search for the item.',
-    '- resumen: a new, cohesive description (1 to 4 sentences, max 420 characters) that MERGES what is visible in the photos with ALL the useful information from the PREVIOUS TEXT and the title (losing no concrete fact or defect), without repeating brand, colour, size or condition (they go in their own fields), without hashtags, price or marketing language.',
+    '- resumen: a new, cohesive description (1 to 4 sentences, max 420 characters) that MERGES what is visible in the photos with ALL the useful information from the PREVIOUS TEXT and the title (losing no concrete fact or defect), without repeating brand, colour, size or condition (they go in their own fields), without hashtags, price or marketing language. Write it in a polished, fashion-aware, slightly feminine tone, like a stylist would but without flourishes: use simple garment and accessory vocabulary (cut, drape, silhouette, waist, length, fabric, print, fastening, detail) to say what it is like, only from what is visible and without exaggerating. If the category is for men or for children, use a neutral tone.',
     '- confianza: "alta" if photos are clear and the item is well visible; "media" if in doubt; "baja" if barely visible.'
   ].join('\n');
 
@@ -393,10 +395,10 @@
     return /response_format|json_schema|json schema|structured|400/.test(e);
   }
 
-  function chatOnce(baseUrl, model, snapshot, lang, imageDataUrls, structured) {
+  function chatOnce(provider, baseUrl, model, snapshot, lang, imageDataUrls, structured) {
     return new Promise(function (resolve) {
       var body = buildRequestBody(model, snapshot, lang, imageDataUrls, structured);
-      sendToBackground({ type: 'va:llm', action: 'chat', baseUrl: baseUrl, model: model, body: body }, function (res) {
+      sendToBackground({ type: 'va:llm', action: 'chat', provider: provider, baseUrl: baseUrl, model: model, body: body }, function (res) {
         resolve(res || { ok: false, error: 'Sin respuesta de la extensión (service worker).' });
       });
     });
@@ -404,16 +406,21 @@
 
   function analyze(opts) {
     opts = opts || {};
-    var baseUrl = opts.baseUrl;
+    var prov = common.getProvider(opts.provider);
+    var baseUrl = prov.editableUrl ? opts.baseUrl : prov.baseUrl;
     var model = clean(opts.model);
     var snapshot = opts.snapshot || {};
     var images = opts.images || snapshot.images || [];
     var lang = opts.lang === 'en' ? 'en' : 'es';
-    if (!common.isLocalBaseUrl(baseUrl)) return Promise.reject(new Error('El servidor debe ser local: http://localhost o http://127.0.0.1 (p. ej. http://127.0.0.1:1234/v1).'));
-    if (!model) return Promise.reject(new Error('Falta el modelo. Escribe o detecta uno con visión en «Configurar LM Studio».'));
+    if (!common.isAllowedBaseUrl(baseUrl) || (prov.local && common.isCloudBaseUrl(baseUrl))) {
+      return Promise.reject(new Error(prov.local
+        ? 'Este servicio solo funciona en tu ordenador o tu red local (p. ej. http://127.0.0.1:1234/v1).'
+        : 'La dirección del servidor no es válida. Usa https:// (o http:// solo en tu ordenador o tu red local).'));
+    }
+    if (!model) return Promise.reject(new Error('Falta el modelo. Escribe o detecta uno con visión en «Ajustes de IA».'));
     if (!images.length) return Promise.reject(new Error('No hay fotos en el formulario que analizar.'));
     if (typeof chrome === 'undefined' || !chrome || !chrome.runtime || !chrome.runtime.id) {
-      return Promise.reject(new Error('La IA local solo funciona con la extensión cargada en Chrome.'));
+      return Promise.reject(new Error('La IA solo funciona con la extensión cargada en Chrome.'));
     }
 
     return prepareImages(images, { maxImages: MAX_IMAGES, maxSide: MAX_SIDE }).then(function (prep) {
@@ -424,14 +431,17 @@
         if (first && first.code) imgErr.code = first.code;
         throw imgErr;
       }
-      return chatOnce(baseUrl, model, snapshot, lang, prep.dataUrls, true).then(function (res) {
+      // La API de Anthropic no usa response_format: se pide el JSON en el prompt.
+      var structured = prov.format !== 'anthropic';
+      return chatOnce(prov.id, baseUrl, model, snapshot, lang, prep.dataUrls, structured).then(function (res) {
         // Algunos modelos/servidores no admiten json_schema: se reintenta sin modo estructurado.
-        if (isStructuredFormatError(res)) return chatOnce(baseUrl, model, snapshot, lang, prep.dataUrls, false);
+        if (structured && isStructuredFormatError(res)) return chatOnce(prov.id, baseUrl, model, snapshot, lang, prep.dataUrls, false);
         return res;
       }).then(function (res) {
         if (!res || !res.ok) {
-          var chatErr = new Error((res && res.error) || 'LM Studio no ha devuelto respuesta.');
+          var chatErr = new Error((res && res.error) || (prov.name + ' no ha devuelto respuesta.'));
           if (res && res.code) chatErr.code = res.code;
+          if (res && res.origin) chatErr.origin = res.origin;
           throw chatErr;
         }
         var result = parseAiResult(res.content);
@@ -455,6 +465,10 @@
     MAX_SIDE: MAX_SIDE,
     resolveBaseUrl: common.resolveBaseUrl,
     isLocalBaseUrl: common.isLocalBaseUrl,
+    isAllowedBaseUrl: common.isAllowedBaseUrl,
+    isCloudBaseUrl: common.isCloudBaseUrl,
+    PROVIDERS: common.AI_PROVIDERS,
+    getProvider: common.getProvider,
     buildMessages: buildMessages,
     buildRequestBody: buildRequestBody,
     extractJson: extractJson,

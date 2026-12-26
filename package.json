@@ -1,6 +1,6 @@
 {
   "name": "vinted-sales-assistant",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "private": true,
   "license": "MIT",
   "description": "Extensión de navegador (MV3) con sidebar local para crear o editar anuncios en Vinted: lee el formulario y propone título, descripción, hashtags y precio sin scraping ni cookies, con IA local opcional (LM Studio).",
