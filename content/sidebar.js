@@ -30,6 +30,7 @@
     msgBound: false,
     // IA (en tu ordenador o en la nube): servicio elegido, modelo y permisos
     aiConfig: { provider: 'lmstudio', baseUrl: VA.ai.DEFAULT_BASE_URL, model: '' },
+    aiVerify: true,
     aiProfiles: {}, aiConsent: {}, aiKeyState: 'none', aiKeyBusy: false, aiPermOrigin: '',
     aiModels: [], aiModelsLoading: false, aiLoading: false, aiError: '',
     aiResult: null, aiMeta: null, aiSettingsOpen: false, aiAutoRun: false, aiSeq: 0,
@@ -673,6 +674,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         if (typeof d.provider === 'string') state.aiConfig.provider = VA.ai.getProvider(d.provider).id;
         if (d.profiles && typeof d.profiles === 'object') state.aiProfiles = d.profiles;
         if (d.consent && typeof d.consent === 'object') state.aiConsent = d.consent;
+        if (typeof d.verify === 'boolean') state.aiVerify = d.verify;
       } else {
         // Configuración anterior (solo LM Studio), guardada en el sitio.
         try {
@@ -692,7 +694,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
     var prov = aiProv();
     state.aiProfiles[prov.id] = { baseUrl: prov.editableUrl ? state.aiConfig.baseUrl : '', model: state.aiConfig.model };
     // Aquí nunca se guardan claves: viven solo en el service worker.
-    saveSetting(AI_SETTINGS_KEY, { provider: prov.id, profiles: state.aiProfiles, consent: state.aiConsent });
+    saveSetting(AI_SETTINGS_KEY, { provider: prov.id, profiles: state.aiProfiles, consent: state.aiConsent, verify: state.aiVerify });
   }
 
   // Pregunta al service worker si hay clave guardada para este servicio y servidor.
@@ -1010,7 +1012,8 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       model: state.aiConfig.model,
       snapshot: state.snapshot,
       images: state.snapshot.images,
-      lang: 'es'
+      lang: 'es',
+      verify: state.aiVerify
     }).then(function (out) {
       if (seq !== state.aiSeq || itemKey !== state.itemKey) return;
       state.aiLoading = false;
@@ -1212,6 +1215,7 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
         '<datalist id="va-ai-models">' + aiModelOptions() + '</datalist>' +
         '<button class="mini-btn" type="button" data-action="ai-models"' + (busy ? ' disabled' : '') + '>' + (state.aiModelsLoading ? 'Buscando…' : '↻ Detectar') + '</button>' +
       '</div>';
+    html += '<label class="ai-consent"><input type="checkbox" id="va-ai-verify"' + (state.aiVerify ? ' checked' : '') + '> Revisar lo que ve la IA (tarda unos segundos más, pero inventa menos)</label>';
     if (cloud) {
       html += '<div class="ai-privacy"><b>Privacidad:</b> al pulsar «Mejorar con IA», las fotos y el texto de tu anuncio se envían a <b>' + esc(host) + '</b>. Revisa su política de datos y sus costes: pueden cobrarte por uso.</div>' +
         '<label class="ai-consent"><input type="checkbox" id="va-ai-consent"' + (aiConsented() ? ' checked' : '') + '> Lo entiendo y quiero usar este servicio</label>';
@@ -2538,6 +2542,13 @@ button.item:hover { border-color: #007782; box-shadow: 0 4px 14px rgba(0,119,130
       state.aiSettingsOpen = true;
       saveAiConfig();
       refreshAiKeyState();
+      renderAnalysisPane();
+      return;
+    }
+    if (t.id === 'va-ai-verify') {
+      state.aiVerify = !!t.checked;
+      saveAiConfig();
+      state.aiSettingsOpen = true;
       renderAnalysisPane();
       return;
     }

@@ -174,3 +174,113 @@ test('el prompt ignora el fondo y pide un tono cuidado y de moda (es y en)', () 
   assert.match(en, /stylist/);
   assert.match(en, /neutral/);
 });
+
+test('con texto en la descripción lo usa junto a las fotos; sin texto, solo fotos con más peso', () => {
+  const user = (snap) => ai.buildMessages(snap, 'es', ['data:image/jpeg;base64,AA'])[1].content[0].text;
+  const userEn = (snap) => ai.buildMessages(snap, 'en', ['data:image/jpeg;base64,AA'])[1].content[0].text;
+
+  const withText = user({ title: 'Bolso', description: 'Bolso blanco pequeño. Le falta la etiqueta interior (tercera foto).' });
+  assert.match(withText, /TEXTO ANTERIOR DEL VENDEDOR/);
+  assert.match(withText, /tercera foto/);
+  assert.doesNotMatch(withText, /MODO SOLO FOTOS/);
+
+  const empty = user({ title: 'Bolso', description: '' });
+  assert.match(empty, /MODO SOLO FOTOS/);
+  assert.match(empty, /pesan más/);
+  assert.doesNotMatch(empty, /TEXTO ANTERIOR DEL VENDEDOR/);
+  assert.match(empty, /Sigue sin inventar/);
+
+  // Una descripción que solo tiene la plantilla de la extensión cuenta como vacía
+  const onlyTemplate = user({ title: 'Mochila', brand: 'Primark', color: 'Negro', description: 'Mochila negra de Primark.\n\n• Color: Negro\n\nSi tienes alguna duda o necesitas más fotos, escríbeme.\n\n#mochila #negro' });
+  assert.match(onlyTemplate, /MODO SOLO FOTOS/);
+
+  assert.match(userEn({ title: 'Bag', description: '' }), /PHOTOS-ONLY MODE/);
+  assert.doesNotMatch(userEn({ title: 'Bag', description: 'Small white bag.' }), /PHOTOS-ONLY MODE/);
+});
+
+/* ---------------- segunda pasada: verificar lo que dice la IA ---------------- */
+
+const snapBotas = {
+  title: 'Botas de montaña',
+  brand: 'Marca Ejemplo',
+  color: 'Negro',
+  material: '',
+  condition: 'Bueno',
+  description: 'Han sido usadas muy pocas veces. Las rozaduras se ven en la imagen 5.'
+};
+
+test('claimsOf no manda a verificar lo que ya dice el vendedor o el formulario', () => {
+  const result = {
+    tipo: 'botas', color: 'negro', material: '', estado: '',
+    detalles: ['suela de plataforma gruesa', 'rozaduras en la imagen 5', 'Negro'],
+    palabras_clave: ['4k', 'marca ejemplo'],
+    resumen: 'Han sido usadas muy pocas veces. Cremallera lateral con forro polar.'
+  };
+  const claims = ai.claimsOf(result, snapBotas);
+  const texts = claims.map((c) => c.text);
+  assert.ok(texts.includes('suela de plataforma gruesa'));
+  assert.ok(!texts.includes('rozaduras en la imagen 5'), 'respaldado por el texto del vendedor');
+  assert.ok(!texts.includes('Negro'), 'respaldado por el formulario');
+  assert.ok(texts.includes('Cremallera lateral con forro polar.'));
+  assert.ok(!texts.includes('Han sido usadas muy pocas veces.'));
+  assert.ok(claims.some((c) => c.kind === 'palabra' && c.raw === '4k'));
+  assert.ok(!claims.some((c) => c.raw === 'marca ejemplo'), 'la marca ya está en el formulario');
+});
+
+test('claimsOf comprueba el material y el estado solo si el formulario no los trae', () => {
+  const r = { tipo: 'bolso', color: '', material: 'cuero', estado: 'como nuevo', detalles: [], palabras_clave: [], resumen: '' };
+  const sinForm = ai.claimsOf(r, { title: 'Bolso' }).map((c) => c.kind);
+  assert.deepEqual(sinForm, ['material', 'estado']);
+  const conForm = ai.claimsOf(r, { title: 'Bolso', material: 'Polipiel', condition: 'Bueno' }).map((c) => c.kind);
+  assert.deepEqual(conForm, []);
+});
+
+test('parseVerdicts deja en «si» lo que el revisor no contesta y rechaza lo que no es JSON', () => {
+  assert.deepEqual(ai.parseVerdicts('{"veredictos":[{"n":1,"v":"no"},{"n":3,"v":"dudoso"},{"n":9,"v":"no"}]}', 3), ['no', 'si', 'dudoso']);
+  assert.deepEqual(ai.parseVerdicts('```json\n{"veredictos":[{"n":2,"v":"No"}]}\n```', 2), ['si', 'no']);
+  assert.equal(ai.parseVerdicts('no sé', 2), null);
+  assert.equal(ai.parseVerdicts('{"otra":1}', 2), null);
+});
+
+test('applyVerdicts quita lo que no se confirma y respeta lo que no se verificó', () => {
+  const result = {
+    tipo: 'botas', color: 'negro', material: 'cuero', estado: 'bueno',
+    detalles: ['suela gruesa', 'rozaduras en la imagen 5', 'forro de piel'],
+    palabras_clave: ['4k', 'botas'],
+    resumen: 'Han sido usadas muy pocas veces. Cremallera lateral. Suela gruesa.'
+  };
+  const snap = { title: 'Botas', description: 'Han sido usadas muy pocas veces. Rozaduras en la imagen 5. Suela gruesa.' };
+  const claims = ai.claimsOf(result, snap);
+  const verdicts = claims.map((c) => (/forro|Cremallera|4k|cuero/.test(c.text) ? 'no' : 'si'));
+  const out = ai.applyVerdicts(result, claims, verdicts, snap);
+  assert.deepEqual(out.result.detalles, ['suela gruesa', 'rozaduras en la imagen 5']);
+  assert.deepEqual(out.result.palabras_clave, ['botas']);
+  assert.equal(out.result.material, '');
+  assert.equal(out.result.estado, 'bueno');
+  assert.ok(/Han sido usadas muy pocas veces/.test(out.result.resumen));
+  assert.ok(!/Cremallera/.test(out.result.resumen));
+  assert.ok(out.dropped.length >= 4);
+  // el original no se modifica
+  assert.equal(result.detalles.length, 3);
+});
+
+test('buildVerifyBody numera las afirmaciones, adjunta las fotos y pide JSON estricto', () => {
+  const claims = ai.claimsOf({ tipo: '', color: '', material: '', estado: '', detalles: ['forro de piel', 'cierre con cremallera'], palabras_clave: [], resumen: '' }, snapBotas);
+  const body = ai.buildVerifyBody('m', snapBotas, 'es', ['data:image/jpeg;base64,AAA', 'data:image/jpeg;base64,BBB'], claims, true);
+  assert.equal(body.temperature, 0);
+  assert.equal(body.response_format.type, 'json_schema');
+  assert.equal(body.response_format.json_schema.strict, true);
+  const user = body.messages[1].content;
+  assert.equal(user.filter((p) => p.type === 'image_url').length, 2);
+  const txt = user[0].text;
+  assert.ok(/1\. forro de piel/.test(txt) && /2\. cierre con cremallera/.test(txt));
+  assert.ok(/TEXTO DEL VENDEDOR/.test(txt) && /rozaduras/.test(txt));
+  assert.ok(/capturas de pantalla/.test(body.messages[0].content));
+  const sin = ai.buildVerifyBody('m', snapBotas, 'es', [], claims, false);
+  assert.equal(sin.response_format, undefined);
+});
+
+test('el prompt principal manda ignorar las capturas de pantalla de otras webs', () => {
+  const msgs = ai.buildMessages({ title: 'Puff' }, 'es', ['data:image/jpeg;base64,AAA']);
+  assert.ok(/captura de pantalla/.test(msgs[0].content));
+});

@@ -32,7 +32,7 @@
   ).split(' '));
 
   var FILLER_WORDS = new Set((
-    'enviar tiempo lleva interior asi falta faltan tamano tercera primera segunda cuarta quinta sexta mejor preguntar comprar revisar guardado guardada solo sola foto fotos perfecto perfecta perfectos perfectas estado vendo vender venta nuevo nueva nuevos nuevas usar usada usado uso casi impecable inmejorable oportunidad chollo barato barata bonito bonita original autentico autentica calidad regalo ideal articulo producto cosa super extra mega solo unicamente practica practico practicos practicas versatil versatiles comodo comoda comodos comodas facil facilmente combina combinar combinable look looks dia dias'
+    'enviar tiempo lleva interior asi falta faltan tamano tercera primera segunda cuarta quinta sexta mejor preguntar comprar revisar guardado guardada solo sola foto fotos perfecto perfecta perfectos perfectas estado vendo vender venta nuevo nueva nuevos nuevas usar usada usado uso casi impecable inmejorable hace hacen hacia dudes dudar escribir escribirme largo ancho alto doblado doblada doblados mitad aproximadamente aproximada aproximado medida medidas medido medida imagen imagenes quite quito quitado quitada etiqueta etiquetas fotografia tienda duda dudas escribeme escribirme pocos poco muchos mucho oportunidad chollo barato barata bonito bonita original autentico autentica calidad regalo ideal articulo producto cosa super extra mega solo unicamente practica practico practicos practicas versatil versatiles comodo comoda comodos comodas facil facilmente combina combinar combinable look looks dia dias'
   ).split(' '));
 
   // Tallas: si un valor no parece una talla real (p. ej. "on", "off", "true")
@@ -345,10 +345,36 @@
   //  - fuera las frases con valoraciones positivas que él no escribió;
   //  - las frases suyas con medidas, defectos, advertencias o referencias a fotos
   //    que la IA no recoja se añaden tal cual a «Detalles».
+  // El estado que dice la IA no puede contradecir al vendedor ni confundir un rasgo del diseño
+  // (flecos, bordes deshilachados o fruncidos) con desgaste.
+  function sanitizeEstado(estado, prior) {
+    var e = clean(estado);
+    if (!e) return '';
+    var n = norm(e);
+    if (/\b(flecos?|deshilachad\w*|fruncid\w*|bordes?)\b/.test(n)) return '';
+    var claimsWear = /(signos? de uso|desgast|marcas? de uso|uso visible|rozad|deteriorad)/.test(n);
+    var lowUse = /(poco uso|pocos usos|muy poco usad|sin usar|sin uso|nunca (se )?ha usado|como nuev|solo (se )?ha usado|estrenad)/.test(norm(prior || ''));
+    if (claimsWear && lowUse) return '';
+    return e;
+  }
+
+  // Palabras clave que valen como hashtag: nada de conjunciones («bufandas y pañuelos» son dos
+  // ideas), ni de palabras de relleno o de medidas («medida 208 cm», «aproximadamente»).
+  function cleanKeywords(list) {
+    return (list || []).filter(function (k) {
+      var ts = tokens(k);
+      if (!ts.length) return false;
+      if (ts.some(function (t) { return t === 'y' || t === 'o' || t === 'e'; })) return false;
+      return !ts.some(function (t) { return FILLER_WORDS.has(t) || /mente$/.test(t); });
+    });
+  }
+
   function sanitizeAi(ai, description) {
     if (!ai) return ai;
     var prior = common.priorText(description);
     var out = Object.assign({}, ai);
+    out.estado = sanitizeEstado(ai.estado, prior);
+    out.palabras_clave = cleanKeywords(ai.palabras_clave);
     out.resumen = common.stripPhotoContext(common.stripThirdPerson(common.stripUnsupportedClaims(ai.resumen, prior, 'es'), 'es'));
     var aiText = clean(out.resumen) || clean((out.detalles || []).join('; '));
     out.keep = prior ? common.keepSentences(prior, aiText) : [];
@@ -426,6 +452,7 @@
     function scan(text, weight) {
       tokens(text).forEach(function (t) {
         if (t.length < 4 || /^\d+$/.test(t)) return;
+        if (/mente$/.test(t)) return;
         if (skip && skip[t]) return;
         if (STOPWORDS.has(t) || FILLER_WORDS.has(t) || GENERIC_WORDS.has(t)) return;
         if (ctx.colorKey && COLOR_FORMS[t] === ctx.colorKey) return;

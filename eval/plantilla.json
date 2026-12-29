@@ -1,0 +1,33 @@
+{
+  "id": "nombre-corto-sin-espacios",
+  "conjunto": "ajuste",
+  "dificil": false,
+  "revisado": false,
+  "origen": {},
+  "notas": "",
+  "fotos": [
+    "1.jpg",
+    "2.jpg",
+    "3.jpg"
+  ],
+  "form": {
+    "title": "",
+    "description": "",
+    "category": "",
+    "brand": "",
+    "color": "",
+    "material": "",
+    "condition": "",
+    "size": ""
+  },
+  "se_ve": {
+    "tipo": "",
+    "color": "",
+    "material": "",
+    "estado": "",
+    "detalles": []
+  },
+  "no_se_sabe": [],
+  "prohibido": [],
+  "debe_conservar": []
+}

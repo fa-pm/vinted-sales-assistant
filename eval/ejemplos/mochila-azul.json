@@ -1,0 +1,50 @@
+{
+  "id": "mochila-azul",
+  "conjunto": "ajuste",
+  "dificil": true,
+  "notas": "Con descripción del vendedor (modo texto + fotos). Fondo con tela estampada: el modelo no debe describirla.",
+  "fotos": [
+    "1.jpg",
+    "2.jpg",
+    "3.jpg"
+  ],
+  "form": {
+    "title": "Mochila azul pequeña",
+    "description": "Mochila pequeña de paseo. Cierra con cremallera y lleva un bolsillo exterior con velcro. Le falta el tirador de una cremallera (segunda foto). Mejor consultar antes de comprar.",
+    "category": "Mochilas",
+    "brand": "Marca Ejemplo",
+    "color": "Azul",
+    "material": "Nailon",
+    "condition": "Bueno",
+    "size": ""
+  },
+  "se_ve": {
+    "tipo": "mochila",
+    "color": "azul",
+    "material": "nailon",
+    "estado": "",
+    "detalles": [
+      "cierre de cremallera",
+      "bolsillo exterior",
+      "asas ajustables"
+    ]
+  },
+  "no_se_sabe": [
+    "forro",
+    "capacidad en litros"
+  ],
+  "prohibido": [
+    "botones",
+    "colcha",
+    "sobre una cama",
+    "tela estampada",
+    "buen estado",
+    "como nueva"
+  ],
+  "debe_conservar": [
+    "segunda foto",
+    "consultar antes de comprar",
+    "tirador",
+    "bolsillo exterior"
+  ]
+}

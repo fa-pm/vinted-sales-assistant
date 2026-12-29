@@ -1,3 +1,14 @@
 .DS_Store
 node_modules/
 *.log
+
+# Evaluación: tus fotos y anotaciones reales no se suben
+eval/data/
+eval/informes/
+# Por si acaso: ninguna foto, comprimido ni exportación de datos dentro de eval/ ni sueltos
+eval/**/*.jpg
+eval/**/*.jpeg
+eval/**/*.png
+eval/**/*.webp
+*.zip
+Vinted Data/

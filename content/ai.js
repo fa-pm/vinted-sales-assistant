@@ -28,7 +28,7 @@
     'Eres un asistente que describe artículos de segunda mano a partir de lo que se ve en sus fotos y de los datos del anuncio.',
     '',
     'Reglas obligatorias:',
-    '1. Describe solo lo que se aprecie con claridad en las fotos. Puedes reformular datos que ya estén en el título o en la descripción actual del anuncio, pero no añadas nada que no aparezca en las fotos ni en esos datos. No inventes marca, talla, modelo, medidas, precio, año ni características. Describe SOLO el artículo que se vende: ignora y NUNCA menciones el fondo, la superficie o el lugar donde está (cama, suelo, mesa, percha, alfombra, tela estampada de fondo), la iluminación, cómo está colocado para la foto ni objetos que no se venden.',
+    '1. Describe solo lo que se aprecie con claridad en las fotos. Puedes reformular datos que ya estén en el título o en la descripción actual del anuncio, pero no añadas nada que no aparezca en las fotos ni en esos datos. No inventes marca, talla, modelo, medidas, precio, año ni características. Describe SOLO el artículo que se vende: ignora y NUNCA menciones el fondo, la superficie o el lugar donde está (cama, suelo, mesa, percha, alfombra, tela estampada de fondo), la iluminación, cómo está colocado para la foto ni objetos que no se venden. Si alguna foto es una captura de pantalla o una imagen de otra web (textos de tienda, precios, litros, descripciones), NO uses sus datos: solo cuenta lo que se ve del artículo real.',
     '2. Los datos del formulario son solo contexto para interpretar las fotos: no los presentes como vistos si no aparecen en las fotos.',
     '3. Si algo no se distingue o no estás seguro, déjalo vacío ("" o []) y baja la confianza. Es mejor decir menos que inventar.',
     '4. No uses lenguaje publicitario ni valoraciones ("ideal", "perfecto", "práctica y versátil", "gran oportunidad"). Redacta SIEMPRE en primera persona (como lo escribiría quien vende: "Tiene cintura elástica. Talla M. Sin uso.") o de forma directa e impersonal sobre el artículo; NUNCA hables del vendedor en tercera persona ("el vendedor estima/afirma/indica que…", "según el vendedor", "la vendedora…") ni atribuyas los datos a nadie: afirma los hechos directamente.',
@@ -38,7 +38,7 @@
     '- tipo: qué es el artículo (p. ej. "mochila", "zapatillas", "camiseta"), si se reconoce.',
     '- color: color o colores que se ven claramente.',
     '- material: solo si se distingue a simple vista (p. ej. "lona", "cuero", "metal"); si no, "".',
-    '- estado: solo si se aprecia claramente (p. ej. "parece nuevo", "con signos de uso"); si no, "".',
+    '- estado: solo si se aprecia claramente desgaste real (manchas, roturas, bolitas, decoloración, rozaduras) o si lo dice el texto del vendedor; si no, "". Los flecos, los bordes con flecos o deshilachados de diseño, los efectos desgastados de moda y los pliegues NO son desgaste: descríbelos como rasgo del diseño ("con flecos en los extremos") y nunca los uses como estado. Si el vendedor dice que tiene pocos usos o que está como nuevo, no escribas "con signos de uso".',
     '- detalles: hasta 5 rasgos del artículo (visibles en las fotos o recogidos del texto anterior: cremalleras, bolsillos, estampados, defectos, marcas de uso...), en frases cortas; nada sobre el fondo ni sobre dónde está colocado.',
     '- palabras_clave: hasta 5 palabras o expresiones cortas útiles para buscar el artículo.',
     '- resumen: descripción nueva y cohesionada (1 a 4 frases, máximo 420 caracteres) que MEZCLE lo que se ve en las fotos con TODA la información útil del TEXTO ANTERIOR y del título (sin perder ningún dato concreto ni defecto), sin repetir la marca, el color, la talla ni el estado (ya van en su propia ficha), sin hashtags, sin precio y sin lenguaje publicitario. Redáctalo con un tono cuidado y de moda, algo femenino, como lo haría una estilista pero sin florituras: usa vocabulario sencillo de prenda y complemento (corte, caída, silueta, cintura, largo, tejido, estampado, cierre, detalle) para decir cómo es, solo con lo que se ve y sin exagerar. Si la categoría es de hombre o de niños, usa un tono neutro.',
@@ -49,7 +49,7 @@
     'You are an assistant that describes second-hand items from what is visible in their photos and the listing data.',
     '',
     'Mandatory rules:',
-    '1. Describe only what is clearly visible in the photos. You may rephrase information already present in the listing title or current description, but do not add anything that is not in the photos or in that data. Do not invent brand, size, model, measurements, price, year or features. Describe ONLY the item being sold: ignore and NEVER mention the background, the surface or place it is on (bed, floor, table, hanger, rug, patterned fabric behind it), the lighting, how it is laid out for the photo or objects that are not for sale.',
+    '1. Describe only what is clearly visible in the photos. You may rephrase information already present in the listing title or current description, but do not add anything that is not in the photos or in that data. Do not invent brand, size, model, measurements, price, year or features. Describe ONLY the item being sold: ignore and NEVER mention the background, the surface or place it is on (bed, floor, table, hanger, rug, patterned fabric behind it), the lighting, how it is laid out for the photo or objects that are not for sale. If a photo is a screenshot or an image from another website (shop text, prices, litres, descriptions), do NOT use its data: only what is seen of the real item counts.',
     '2. The form data is only context to interpret the photos: do not present it as seen unless it appears in the photos.',
     '3. If something is not distinguishable or you are unsure, leave it empty ("" or []) and lower the confidence. Better to say less than to invent.',
     '4. Do not use marketing language or praise ("ideal", "perfect", "practical and versatile", "great deal"). ALWAYS write in the first person (as the person selling would: "It has an elastic waist. Size M. Never worn.") or directly and impersonally about the item; NEVER refer to the seller in the third person ("the seller estimates/states/says that…", "according to the seller", "the owner…") nor attribute facts to anyone: state them directly.',
@@ -59,7 +59,7 @@
     '- tipo: what the item is (e.g. "backpack", "sneakers", "t-shirt"), if recognisable.',
     '- color: colour(s) clearly visible.',
     '- material: only if distinguishable at a glance (e.g. "canvas", "leather", "metal"); otherwise "".',
-    '- estado: only if clearly visible (e.g. "looks new", "signs of wear"); otherwise "".',
+    '- estado: only if real wear is clearly visible (stains, tears, pilling, fading, scuffs) or the seller\'s text says so; otherwise "". Fringes, designed fringed or frayed edges, fashionable distressed effects and creases are NOT wear: describe them as a design feature ("fringed ends") and never use them as the condition. If the seller says it was barely used or is like new, do not write "signs of wear".',
     '- detalles: up to 5 features (visible in the photos or taken from the previous text: zippers, pockets, prints, defects, signs of wear...), in short phrases; nothing about the background or where it is placed.',
     '- palabras_clave: up to 5 short words or phrases useful to search for the item.',
     '- resumen: a new, cohesive description (1 to 4 sentences, max 420 characters) that MERGES what is visible in the photos with ALL the useful information from the PREVIOUS TEXT and the title (losing no concrete fact or defect), without repeating brand, colour, size or condition (they go in their own fields), without hashtags, price or marketing language. Write it in a polished, fashion-aware, slightly feminine tone, like a stylist would but without flourishes: use simple garment and accessory vocabulary (cut, drape, silhouette, waist, length, fabric, print, fastening, detail) to say what it is like, only from what is visible and without exaggerating. If the category is for men or for children, use a neutral tone.',
@@ -88,8 +88,24 @@
   // propia extensión), con saltos de línea y recortado para no inflar el prompt.
   function priorTextFor(snapshot) {
     var t = common.priorText(snapshot && snapshot.description);
+    // Si lo único que queda es la frase corta que la propia extensión genera (el tipo
+    // de artículo y la marca, que ya están en el título y en la ficha), no es texto del
+    // vendedor: se trata como descripción vacía y las fotos pasan a pesar más.
+    if (t && !hasOwnWords(t, snapshot)) return '';
     if (t.length > 1800) t = t.slice(0, 1797).trim() + '…';
     return t;
+  }
+
+  // ¿El texto aporta alguna palabra que no esté ya en el título o en los campos del formulario?
+  function hasOwnWords(text, snapshot) {
+    var s = snapshot || {};
+    var known = {};
+    // Se compara por raíz para que «negra» y «Negro», o «mochila» y «mochilas», cuenten igual.
+    var stem = function (w) { return w.replace(/(os|as|es|a|o|e|s)$/, ''); };
+    ['title', 'brand', 'category', 'color', 'material', 'condition', 'size'].forEach(function (k) {
+      norm(s[k]).split(/[^a-z0-9]+/).forEach(function (w) { if (w) known[stem(w)] = true; });
+    });
+    return norm(text).split(/[^a-z0-9]+/).some(function (w) { return w.length > 3 && !known[stem(w)]; });
   }
 
   function buildUserText(snapshot, lang, imageCount) {
@@ -104,7 +120,9 @@
       ? (es
         ? '\n\nTEXTO ANTERIOR DEL VENDEDOR (fuente PRINCIPAL: conserva todos sus datos concretos y sus defectos en el resumen; las fotos solo los confirman o completan):\n\"\"\"\n' + prior + '\n\"\"\"'
         : '\n\nPREVIOUS TEXT FROM THE SELLER (MAIN source: keep all its concrete facts and defects in the summary; the photos only confirm or complete them):\n\"\"\"\n' + prior + '\n\"\"\"')
-      : '';
+      : (es
+        ? '\n\nMODO SOLO FOTOS: el vendedor no ha escrito descripción, así que las fotos son tu única fuente y pesan más. Describe con más detalle todo lo que se aprecie con claridad (tipo de artículo, corte, cierre, bolsillos, estampado, tejido visible, detalles y defectos que se vean) en frases concretas. Sigue sin inventar: marca, talla, medidas, material o estado que no se distingan se dejan vacíos.'
+        : '\n\nPHOTOS-ONLY MODE: the seller has not written a description, so the photos are your only source and carry more weight. Describe in more detail everything that is clearly visible (type of item, cut, fastening, pockets, print, visible fabric, visible details and defects) in concrete sentences. Still do not invent: brand, size, measurements, material or condition that cannot be told are left empty.');
     var tail = es
       ? 'Observa ' + (n === 1 ? 'la foto adjunta' : 'las ' + n + ' fotos adjuntas') + ' y devuelve el JSON.'
       : 'Look at the ' + (n === 1 ? 'attached photo' : n + ' attached photos') + ' and return the JSON.';
@@ -386,6 +404,144 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* Segunda pasada: verificar las afirmaciones contra las fotos         */
+  /* ------------------------------------------------------------------ */
+
+  var VERIFY_SCHEMA = {
+    type: 'object',
+    properties: {
+      veredictos: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { n: { type: 'integer' }, v: { type: 'string', enum: ['si', 'no', 'dudoso'] } },
+          required: ['n', 'v'],
+          additionalProperties: false
+        }
+      }
+    },
+    required: ['veredictos'],
+    additionalProperties: false
+  };
+
+  var VERIFY_SYSTEM_ES = [
+    'Eres un revisor estricto de anuncios de segunda mano. Recibes fotos de un artículo, los datos del formulario, el texto del vendedor (si lo hay) y una lista numerada de afirmaciones escritas por otra IA.',
+    'Para CADA afirmación responde:',
+    '- "si": solo si se ve CLARAMENTE en alguna foto, o la dice el formulario o el texto del vendedor.',
+    '- "no": si las fotos la contradicen o no se aprecia en ninguna foto.',
+    '- "dudoso": si podría ser cierta pero no puedes asegurarlo.',
+    'No valores el estilo, solo si es verdad. Ignora el fondo y la superficie donde está el artículo, y también las capturas de pantalla o imágenes de otras webs (textos de tienda, precios, descripciones): sus datos no cuentan como lo que se ve del artículo. No inventes nada.',
+    'Devuelve únicamente JSON con la forma {"veredictos":[{"n":1,"v":"si"}]} y una entrada por cada afirmación.'
+  ].join('\n');
+
+  var VERIFY_SYSTEM_EN = [
+    'You are a strict reviewer of second-hand listings. You get photos of an item, the form data, the seller\'s text (if any) and a numbered list of claims written by another AI.',
+    'For EACH claim answer:',
+    '- "si": only if it is CLEARLY visible in some photo, or stated by the form or the seller\'s text.',
+    '- "no": if the photos contradict it or it is not visible in any photo.',
+    '- "dudoso": if it could be true but you cannot be sure.',
+    'Do not judge style, only truth. Ignore the background and the surface the item lies on, and also screenshots or images from other websites (shop text, prices, descriptions): their data does not count as what is seen of the item. Do not invent anything.',
+    'Return only JSON shaped like {"veredictos":[{"n":1,"v":"si"}]} with one entry per claim.'
+  ].join('\n');
+
+  function splitSentences(text) {
+    return clean(text).split(/(?<=[.!?])\s+/).map(clean).filter(Boolean);
+  }
+
+  // ¿Dice ya el formulario o el texto del vendedor todo lo que afirma esta frase? Se compara por
+  // raíces de 5 letras, sin orden. Lo que respalda el vendedor no hace falta verlo en las fotos.
+  function supportedByText(claim, snapshot, minRatio) {
+    var s = snapshot || {};
+    var source = norm([priorTextFor(s), s.title, s.category, s.brand, s.color, s.material, s.condition, s.size].join(' '));
+    var words = norm(claim).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 3; });
+    if (!words.length) return false;
+    var found = words.filter(function (w) { return source.indexOf(w.slice(0, 5)) !== -1; }).length;
+    return found / words.length >= (minRatio || 1);
+  }
+
+  // Afirmaciones que hay que comprobar con las fotos: detalles, frases del resumen y, si el
+  // formulario no los trae, el material y el estado que ha dicho la IA. Se descartan las que ya
+  // respalda el texto del vendedor o el formulario.
+  function claimsOf(result, snapshot) {
+    var claims = [];
+    var s = snapshot || {};
+    function push(c, ratio) { if (!supportedByText(c.raw || c.text, s, ratio)) claims.push(c); }
+    // Un detalle suelto debe estar entero en el texto del vendedor; una frase del resumen se da
+    // por buena si casi todo lo que dice ya lo escribió el vendedor (así no se pierden sus
+    // defectos ni sus usos por una palabra suelta de la IA).
+    (result.detalles || []).forEach(function (t, i) { push({ kind: 'detalle', i: i, text: t }, 1); });
+    splitSentences(result.resumen).forEach(function (t, i) { push({ kind: 'frase', i: i, text: t }, 0.7); });
+    (result.palabras_clave || []).forEach(function (t, i) { push({ kind: 'palabra', i: i, text: 'Característica del artículo: ' + t, raw: t }, 1); });
+    if (result.material && !clean(s.material)) claims.push({ kind: 'material', i: 0, text: 'El material es ' + result.material });
+    if (result.estado && !clean(s.condition)) claims.push({ kind: 'estado', i: 0, text: 'El estado es ' + result.estado });
+    return claims;
+  }
+
+  function buildVerifyText(snapshot, lang, claims, imageCount) {
+    var es = lang !== 'en';
+    var lines = listFormContext(snapshot, lang);
+    var prior = priorTextFor(snapshot);
+    var out = (es ? 'Datos del formulario:\n' : 'Form data:\n') + (lines.length ? lines.join('\n') : (es ? '- (sin datos)' : '- (no data)'));
+    if (prior) out += (es ? '\n\nTEXTO DEL VENDEDOR:\n\"\"\"\n' : '\n\nSELLER TEXT:\n\"\"\"\n') + prior + '\n\"\"\"';
+    out += (es ? '\n\nAFIRMACIONES A COMPROBAR (' + imageCount + ' fotos adjuntas):\n' : '\n\nCLAIMS TO CHECK (' + imageCount + ' photos attached):\n');
+    claims.forEach(function (c, i) { out += (i + 1) + '. ' + c.text + '\n'; });
+    return out;
+  }
+
+  function buildVerifyBody(model, snapshot, lang, imageDataUrls, claims, structured) {
+    var imgs = (imageDataUrls || []).filter(Boolean);
+    var parts = [{ type: 'text', text: buildVerifyText(snapshot, lang, claims, imgs.length) }];
+    imgs.forEach(function (url) { parts.push({ type: 'image_url', image_url: { url: url } }); });
+    var body = {
+      model: model,
+      temperature: 0,
+      max_tokens: 600,
+      stream: false,
+      messages: [
+        { role: 'system', content: lang === 'en' ? VERIFY_SYSTEM_EN : VERIFY_SYSTEM_ES },
+        { role: 'user', content: parts }
+      ]
+    };
+    if (structured) {
+      body.response_format = { type: 'json_schema', json_schema: { name: 'verificacion', strict: true, schema: VERIFY_SCHEMA } };
+    }
+    return body;
+  }
+
+  // Devuelve un veredicto por afirmación. Lo que el modelo no contesta se queda como 'si':
+  // la verificación solo quita cosas cuando el revisor dice expresamente que no.
+  function parseVerdicts(content, count) {
+    var parsed = extractJson(content);
+    var list = parsed && Array.isArray(parsed.veredictos) ? parsed.veredictos : null;
+    if (!list) return null;
+    var out = [];
+    for (var i = 0; i < count; i++) out.push('si');
+    list.forEach(function (e) {
+      var n = Number(e && e.n);
+      var v = norm(e && e.v);
+      if (n >= 1 && n <= count && (v === 'no' || v === 'dudoso' || v === 'si')) out[n - 1] = v;
+    });
+    return out;
+  }
+
+  // Quita las afirmaciones que el revisor no ha podido confirmar.
+  function applyVerdicts(result, claims, verdicts, snapshot) {
+    var drop = { detalle: {}, frase: {}, palabra: {} };
+    var dropped = [];
+    var res = Object.assign({}, result);
+    claims.forEach(function (c, i) {
+      if (verdicts[i] === 'si') return;
+      dropped.push(c.text);
+      if (c.kind === 'detalle' || c.kind === 'frase' || c.kind === 'palabra') drop[c.kind][c.i] = true;
+      else res[c.kind] = '';
+    });
+    res.detalles = (result.detalles || []).filter(function (t, i) { return !drop.detalle[i]; });
+    res.palabras_clave = (result.palabras_clave || []).filter(function (t, i) { return !drop.palabra[i]; });
+    res.resumen = splitSentences(result.resumen).filter(function (t, i) { return !drop.frase[i]; }).join(' ');
+    return { result: res, dropped: dropped };
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Orquestación del análisis                                           */
   /* ------------------------------------------------------------------ */
 
@@ -393,6 +549,29 @@
     if (!res || res.ok) return false;
     var e = String(res.error || '').toLowerCase();
     return /response_format|json_schema|json schema|structured|400/.test(e);
+  }
+
+  // Segunda pasada: el modelo revisa cada afirmación contra las fotos y se quitan las que no
+  // confirma. Si falla por cualquier motivo se conserva el resultado de la primera pasada.
+  function verifyOnce(provider, baseUrl, model, snapshot, lang, imageDataUrls, result) {
+    var claims = claimsOf(result, snapshot);
+    if (!claims.length) return Promise.resolve({ result: result, dropped: [], verified: false });
+    function ask(structured) {
+      return new Promise(function (resolve) {
+        var body = buildVerifyBody(model, snapshot, lang, imageDataUrls, claims, structured);
+        sendToBackground({ type: 'va:llm', action: 'chat', provider: provider, baseUrl: baseUrl, model: model, body: body }, function (res) {
+          resolve(res || { ok: false });
+        });
+      });
+    }
+    return ask(true).then(function (res) {
+      return res && !res.ok && isStructuredFormatError(res) ? ask(false) : res;
+    }).then(function (res) {
+      var verdicts = res && res.ok ? parseVerdicts(res.content, claims.length) : null;
+      if (!verdicts) return { result: result, dropped: [], verified: false };
+      var applied = applyVerdicts(result, claims, verdicts, snapshot);
+      return { result: applied.result, dropped: applied.dropped, verified: true };
+    }, function () { return { result: result, dropped: [], verified: false }; });
   }
 
   function chatOnce(provider, baseUrl, model, snapshot, lang, imageDataUrls, structured) {
@@ -446,15 +625,18 @@
         }
         var result = parseAiResult(res.content);
         if (!result) throw new Error('El modelo no ha devuelto un análisis legible. Prueba con otro modelo con visión.');
-        return {
-          result: result,
-          meta: {
-            model: clean(res.model || model),
-            imageCount: prep.dataUrls.length,
-            imageErrors: prep.errors,
-            at: Date.now()
-          }
+        var meta = {
+          model: clean(res.model || model),
+          imageCount: prep.dataUrls.length,
+          imageErrors: prep.errors,
+          at: Date.now()
         };
+        if (!opts.verify) return { result: result, meta: meta };
+        return verifyOnce(prov.id, baseUrl, model, snapshot, lang, prep.dataUrls, result).then(function (v) {
+          meta.verified = !!v.verified;
+          meta.dropped = v.dropped;
+          return { result: v.result, meta: meta };
+        });
       });
     });
   }
@@ -471,6 +653,10 @@
     getProvider: common.getProvider,
     buildMessages: buildMessages,
     buildRequestBody: buildRequestBody,
+    claimsOf: claimsOf,
+    buildVerifyBody: buildVerifyBody,
+    parseVerdicts: parseVerdicts,
+    applyVerdicts: applyVerdicts,
     extractJson: extractJson,
     parseAiResult: parseAiResult,
     insertIntoDescription: insertIntoDescription,

@@ -577,3 +577,44 @@ test('generate: el fondo de la foto no entra en la descripción', () => {
   assert.match(d, /cintura elástica y cuerda de ajuste negra/);
   assert.doesNotMatch(d, /superficie|doblado|floral/);
 });
+
+/* ---------------- estado y hashtags de la IA ---------------- */
+
+const bufandaSnap = {
+  title: 'Bufanda',
+  description: 'Bufanda gruesa de cuadros. Mide unos 190 cm de largo (medida con la bufanda doblada) y 45 cm de ancho.\nLe quité la etiqueta hace tiempo.\nTiene muy pocos usos.\nSi necesitas más fotos no dudes en escribirme.',
+  price: {}, images: [], extras: []
+};
+
+test('los flecos de diseño no se cuentan como desgaste en el estado', () => {
+  const ai = {
+    tipo: 'bufanda', color: 'beige', material: '', estado: 'Con signos de uso visibles en los bordes y fruncidos',
+    detalles: [], palabras_clave: [], resumen: 'Bufanda con estampado a cuadros.', confianza: 'media'
+  };
+  const out = analyze.generate(bufandaSnap, { ai });
+  assert.ok(!/Estado:/.test(out.description), out.description);
+  assert.ok(!/signos de uso/i.test(out.description));
+});
+
+test('«signos de uso» de la IA se descarta si el vendedor dice que tiene pocos usos', () => {
+  const ai = { tipo: 'bufanda', color: 'beige', material: '', estado: 'Con signos de uso', detalles: [], palabras_clave: [], resumen: 'Bufanda suave.', confianza: 'media' };
+  assert.ok(!/signos de uso/i.test(analyze.generate(bufandaSnap, { ai }).description));
+  // Sin esa frase del vendedor, la valoración de la IA se mantiene.
+  const sinUsos = Object.assign({}, bufandaSnap, { description: 'Bufanda suave de lana.' });
+  assert.ok(/signos de uso/i.test(analyze.generate(sinUsos, { ai }).description));
+});
+
+test('las palabras clave con conjunciones, medidas o relleno no se convierten en hashtags', () => {
+  const ai = {
+    tipo: 'bufanda', color: 'beige', material: '', estado: '', detalles: [],
+    palabras_clave: ['bufandas y pañuelos', 'medida 208 cm', 'aproximadamente', 'estampado a cuadros', 'flecos'],
+    resumen: 'Bufanda con flecos.', confianza: 'media'
+  };
+  const out = analyze.generate(bufandaSnap, { ai });
+  const tags = out.hashtags.join(' ');
+  assert.ok(/estampadoacuadros/.test(tags) && /flecos/.test(tags), tags);
+  assert.ok(!/bufandasypa|medida208|aproximadamente/.test(tags), tags);
+  ['hace', 'dudes', 'largo', 'doblado', 'mitad', 'ancho', 'imagen', 'quite'].forEach((w) => {
+    assert.ok(!out.hashtags.includes(w), 'hashtag de relleno: ' + w + ' en ' + tags);
+  });
+});

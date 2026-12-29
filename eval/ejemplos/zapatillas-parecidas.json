@@ -1,0 +1,27 @@
+{
+  "id": "zapatillas-parecidas",
+  "conjunto": "reservado",
+  "dificil": true,
+  "notas": "Fotos con poca luz y con medidas y defectos en el texto: se mide que no se pierdan. Cierre por cordones: el modelo no debe hablar de cremallera ni de velcro.",
+  "fotos": ["1.jpg", "2.jpg", "3.jpg", "4.jpg"],
+  "form": {
+    "title": "Zapatillas blancas",
+    "description": "Zapatillas talla 39, suela de 3 cm. Usadas unas 5 veces. Pequeño roce en la puntera izquierda.",
+    "category": "Zapatillas",
+    "brand": "Marca Ejemplo",
+    "color": "Blanco",
+    "material": "",
+    "condition": "Muy bueno",
+    "size": "39"
+  },
+  "se_ve": {
+    "tipo": "zapatillas",
+    "color": "blanco",
+    "material": "",
+    "estado": "",
+    "detalles": ["cordones", "suela gruesa"]
+  },
+  "no_se_sabe": ["material", "plantilla interior"],
+  "prohibido": ["cremallera", "velcro", "como nuevas", "sin uso", "sin estrenar", "impecables"],
+  "debe_conservar": ["39", "3 cm", "5 veces", "roce", "puntera izquierda"]
+}
